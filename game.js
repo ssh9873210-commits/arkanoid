@@ -25,9 +25,9 @@ const CFG = {
 
   // 업그레이드 1회당 효과
   paddleStep: 12,        // 함선 확장: 바 길이 +12px
-  riskPaddleStep: 16,    // 경량화 설계: 바 길이 -16px (위험)
-  slowStepPct: 0.07,     // 중력 감쇠장: 공 속도 -7%
-  riskSpeedPct: 0.06,    // 오버드라이브: 공 속도 +6% (위험)
+  riskPaddleStep: 12,    // 경량화 설계: 바 길이 -12px (위험)
+  slowStep: 25,          // 중력 감쇠장: 공 속도 -25
+  riskSpeedStep: 24,     // 오버드라이브: 공 속도 +24 (위험)
   riskBonus: 0.03,       // 위험 업그레이드 1단계당 점수 +3%
 
   // 업그레이드 단계 한계
@@ -40,9 +40,9 @@ const CFG = {
   maxLaserLv: 5,
 
   // 관통 / 폭발 업그레이드
-  pierceUnlock: 4,       // 공 파워 4 이상에서 해금. 패들에 닿을 때마다 블록 1개 관통 충전
-  blastUnlock: 7,        // 공 파워 7 이상에서 해금. 공이 블록에 닿을 때마다 작은 폭발
-  blastDmgRatio: 0.35,   // 작은 폭발 피해 = 공 파워 × 0.35 (반올림, 최소 1)
+  pierceUnlock: [4, 7],  // 관통탄 1단계: 공 파워 4, 2단계: 공 파워 7 필요
+  maxPierce: 2,
+  bombDmgBonus: 3,       // 폭발 블록 피해 = 공 파워 + 3          // 패들에 닿을 때마다 관통 충전 = 관통탄 단계 (블록 1개 / 2개)
 
   // 함선 레이저 (기본 장착)
   laserBase: 9,          // 발사 주기 (초)
@@ -60,8 +60,9 @@ const CFG = {
   maxBallsOnField: 40,
 
   // 최종 적용값의 절대 한계
-  absPaddleMin: 40, absPaddleMax: 240,
-  absSpeedMin: 200, absSpeedMax: 950,
+  // 안전용 절대 한계 (업그레이드 범위 안에서는 닿지 않음)
+  absPaddleMin: 20, absPaddleMax: 260,
+  absSpeedMin: 180, absSpeedMax: 1000,
 
   // 천장 하강 (10스테이지부터): 시간이 지나면 천장과 블록 전체가 내려옴
   ceilStartStage: 10,
@@ -86,11 +87,11 @@ const UPGRADES = [
   { id: 'paddleUp',   icon: 'grow',   name: '함선 확장',     cost: 1, type: 'normal',
     desc: `바 길이 +${CFG.paddleStep}` },
   { id: 'speedDown',  icon: 'slow',   name: '중력 감쇠장',   cost: 1, type: 'normal',
-    desc: `공 속도 -${pct(CFG.slowStepPct)}%` },
+    desc: `공 속도 -${CFG.slowStep}` },
   { id: 'paddleDown', icon: 'shrink', name: '경량화 설계',   cost: 1, type: 'risk',
     desc: `바 길이 -${CFG.riskPaddleStep}, 획득 점수 +${pct(CFG.riskBonus)}%` },
   { id: 'speedUp',    icon: 'fast',   name: '오버드라이브',  cost: 1, type: 'risk',
-    desc: `공 속도 +${pct(CFG.riskSpeedPct)}%, 획득 점수 +${pct(CFG.riskBonus)}%` },
+    desc: `공 속도 +${CFG.riskSpeedStep}, 획득 점수 +${pct(CFG.riskBonus)}%` },
   { id: 'specialUp',  icon: 'special', name: '특수 블록 유도', cost: 1, type: 'normal',
     desc: '스테이지마다 특수 블록 +1개 (최대 3단계, 살 때마다 비용 +2)' },
   { id: 'laserUp',    icon: 'laser',  name: '레이저 냉각',   cost: 2, type: 'normal',
@@ -100,9 +101,7 @@ const UPGRADES = [
   { id: 'powerUp',    icon: 'power',  name: '코어 증폭',     cost: 5, type: 'major',
     desc: '공 파워 +1 (공·레이저 피해 증가)' },
   { id: 'pierceUp',   icon: 'pierce', name: '관통탄',        cost: 4, type: 'major',
-    desc: '패들에 닿을 때마다 블록 1개를 튕기지 않고 뚫고 지나감' },
-  { id: 'blastUp',    icon: 'blast',  name: '폭발탄',        cost: 6, type: 'major',
-    desc: '공이 블록에 닿을 때마다 작은 폭발로 주변 블록에도 피해' },
+    desc: '패들에 닿을 때마다 블록을 튕기지 않고 뚫고 지나감 (1단계 1개, 2단계 2개)' },
 ];
 
 /* ---------- 유틸 ---------- */
@@ -213,17 +212,16 @@ function stageBaseSpeed(stage) {
 function stageBasePaddle(stage) {
   return Math.max(CFG.minStagePaddle, CFG.basePaddle - (stage - 1) * CFG.paddlePerStage);
 }
-// 길이 단계: +는 확장(12px), -는 경량화(16px). 속도 단계: -는 감쇠(7%), +는 오버드라이브(6%)
+// 최종값 = (스테이지 값: 스테이지 한계 적용) + (업그레이드 값: 스테이지 한계와 별개로 그대로 더함)
+function upgradePaddle(up) { return up.paddle > 0 ? up.paddle * CFG.paddleStep : up.paddle * CFG.riskPaddleStep; }
+function upgradeSpeed(up) { return up.speed < 0 ? up.speed * CFG.slowStep : up.speed * CFG.riskSpeedStep; }
 function calcPaddleW(stage, up) {
-  const d = up.paddle > 0 ? up.paddle * CFG.paddleStep : up.paddle * CFG.riskPaddleStep;
-  return clamp(stageBasePaddle(stage) + d, CFG.absPaddleMin, CFG.absPaddleMax);
+  return clamp(stageBasePaddle(stage) + upgradePaddle(up), CFG.absPaddleMin, CFG.absPaddleMax);
 }
 function calcSpeed(stage, up) {
-  const f = up.speed < 0 ? up.speed * CFG.slowStepPct : up.speed * CFG.riskSpeedPct;
-  return clamp(stageBaseSpeed(stage) * (1 + f), CFG.absSpeedMin, CFG.absSpeedMax);
+  return clamp(stageBaseSpeed(stage) + upgradeSpeed(up), CFG.absSpeedMin, CFG.absSpeedMax);
 }
 function laserInterval(up) { return Math.max(2, CFG.laserBase - up.laser * CFG.laserStep); }
-function blastDamage() { return Math.max(1, Math.round(game.up.power * CFG.blastDmgRatio)); }
 // 블록 점수: 체력 1 = 10, 이후 체력 단계마다 +5
 function blockScore(bl) { return 10 + 5 * (bl.maxHp - 1); }
 function scoreMult() { return game.mult * (game.fx.scoreX ? CFG.scoreBoost : 1); }
@@ -251,7 +249,7 @@ function stageMaxHp(stage) {
 }
 
 function newUpgrades() {
-  return { paddle: 0, speed: 0, balls: 1, power: 1, pierce: 0, blast: 0, special: 0, laser: 0 };
+  return { paddle: 0, speed: 0, balls: 1, power: 1, pierce: 0, special: 0, laser: 0 };
 }
 
 /* ---------- 캔버스 ---------- */
@@ -724,6 +722,7 @@ function buildStage(stage) {
 /* ---------- 특수 블록 ---------- */
 // weight: 나올 확률 비중 (에너지 블록은 낮게)
 const SPECIALS = {
+  bomb:   { name: '폭발',   color: '#ff6a2b', weight: 16 },
   split:  { name: '분열',   color: '#4dffc3', weight: 14 },
   pierce: { name: '관통',   color: '#9fd8ff', weight: 14 },
   laser:  { name: '레이저', color: '#ff3b5c', weight: 14 },
@@ -757,6 +756,9 @@ function triggerSpecial(bl) {
   const cx = bl.x + bl.w / 2, cy = bl.y + bl.h / 2;
   game.floaters.push({ x: cx, y: cy + 14, text: sp.name, t: 1.1, color: sp.color, big: true });
   switch (kind) {
+    case 'bomb':
+      explode(cx, cy, 1.6, 2.2, game.up.power + CFG.bombDmgBonus, bl, sp.color, true);
+      break;
     case 'split': {
       const room = CFG.maxBallsOnField - game.balls.length;
       for (let i = 0; i < Math.min(CFG.splitBalls, room); i++) {
@@ -1103,7 +1105,6 @@ function stepBall(b, dt) {
 function ballHit(b, bl, pierced) {
   const cx = bl.x + bl.w / 2, cy = bl.y + bl.h / 2;
   damageBlock(bl, game.up.power, pierced ? 'pierce' : 'ball');
-  if (game.up.blast) explode(cx, cy, 1.05, 1.05, blastDamage(), bl, '#ff9b3d', false);
 }
 
 // 블록에 피해. src: ball | pierce | splash | laser
@@ -1307,7 +1308,10 @@ function paintSpecial(c, w, h, kind) {
   c.shadowColor = col; c.shadowBlur = 8;
   c.strokeStyle = '#ffffff'; c.fillStyle = '#ffffff'; c.lineWidth = 1.8; c.lineCap = 'round'; c.lineJoin = 'round';
   c.beginPath();
-  if (kind === 'split') {
+  if (kind === 'bomb') {
+    c.arc(cx - 1, cy + 1, 5, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.moveTo(cx + 2, cy - 3); c.quadraticCurveTo(cx + 5, cy - 7, cx + 8, cy - 5); c.stroke();
+  } else if (kind === 'split') {
     for (const [ox, oy] of [[-7, 2], [0, -3], [7, 2]]) { c.beginPath(); c.arc(cx + ox, cy + oy, 2.6, 0, Math.PI * 2); c.fill(); }
   } else if (kind === 'pierce') {
     c.moveTo(cx - 11, cy); c.lineTo(cx + 10, cy); c.moveTo(cx + 5, cy - 4); c.lineTo(cx + 10, cy); c.lineTo(cx + 5, cy + 4);
@@ -1666,10 +1670,10 @@ function drawBalls() {
 
     const og = ctx.createRadialGradient(b.x - b.r * 0.4, b.y - b.r * 0.45, b.r * 0.1, b.x, b.y, b.r);
     og.addColorStop(0, '#ffffff');
-    og.addColorStop(0.45, game.up.blast ? '#ffd2a0' : '#d8e2f0');
-    og.addColorStop(1, game.up.blast ? '#c2551a' : '#5f6d86');
+    og.addColorStop(0.45, '#d8e2f0');
+    og.addColorStop(1, '#5f6d86');
     ctx.fillStyle = og; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = game.up.blast ? '#ffb46b' : '#9ff0ff'; ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#9ff0ff'; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 0.4, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     ctx.beginPath(); ctx.ellipse(b.x - b.r * 0.35, b.y - b.r * 0.4, b.r * 0.28, b.r * 0.16, -0.6, 0, Math.PI * 2); ctx.fill();
@@ -1679,6 +1683,10 @@ function drawBalls() {
       const a0 = game.t * 8;
       ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4, a0, a0 + 1.4); ctx.stroke();
       ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4, a0 + Math.PI, a0 + Math.PI + 1.4); ctx.stroke();
+      if (b.pierce > 1) {   // 관통 2회 충전: 바깥 고리 하나 더
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 7.5, -a0, -a0 + 1.0); ctx.stroke();
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 7.5, -a0 + Math.PI, -a0 + Math.PI + 1.0); ctx.stroke();
+      }
     }
   }
 }
@@ -1922,12 +1930,8 @@ function canBuy(id) {
       if (u.power >= CFG.maxPower) return [false, '최대 파워'];
       return [true, ''];
     case 'pierceUp':
-      if (u.pierce >= 1) return [false, '보유 중'];
-      if (u.power < CFG.pierceUnlock) return [false, `공 파워 ${CFG.pierceUnlock} 필요`];
-      return [true, ''];
-    case 'blastUp':
-      if (u.blast >= 1) return [false, '보유 중'];
-      if (u.power < CFG.blastUnlock) return [false, `공 파워 ${CFG.blastUnlock} 필요`];
+      if (u.pierce >= CFG.maxPierce) return [false, '최대 단계'];
+      if (u.power < CFG.pierceUnlock[u.pierce]) return [false, `공 파워 ${CFG.pierceUnlock[u.pierce]} 필요`];
       return [true, ''];
     case 'specialUp':
       if (u.special >= CFG.maxSpecial) return [false, '최대 단계'];
@@ -1947,8 +1951,7 @@ function applyUpgrade(id) {
   if (id === 'speedUp') u.speed++;
   if (id === 'ballUp') u.balls++;
   if (id === 'powerUp') u.power++;
-  if (id === 'pierceUp') u.pierce = 1;
-  if (id === 'blastUp') u.blast = 1;
+  if (id === 'pierceUp') u.pierce++;
   if (id === 'specialUp') u.special++;
   if (id === 'laserUp') u.laser++;
 }
@@ -1994,8 +1997,8 @@ function levelInfo(id) {
     return [`단계 ${sgn(u.speed)}`, levelTrack(u.speed, CFG.speedLvMin, CFG.speedLvMax, -1)];
   if (id === 'ballUp') return [`${u.balls} / ${CFG.maxBalls}`, pips(u.balls, CFG.maxBalls)];
   if (id === 'powerUp') return [`${u.power} / ${CFG.maxPower}`, pips(u.power, CFG.maxPower)];
-  if (id === 'pierceUp') return [u.pierce ? '보유' : `파워 ${CFG.pierceUnlock}+`, pips(u.pierce, 1)];
-  if (id === 'blastUp') return [u.blast ? `보유 · 피해 ${blastDamage()}` : `파워 ${CFG.blastUnlock}+`, pips(u.blast, 1)];
+  if (id === 'pierceUp')
+    return [u.pierce >= CFG.maxPierce ? `관통 ${u.pierce}개` : `${u.pierce ? `관통 ${u.pierce}개 · ` : ''}다음 파워 ${CFG.pierceUnlock[u.pierce]}+`, pips(u.pierce, CFG.maxPierce)];
   if (id === 'specialUp') return [`${u.special} / ${CFG.maxSpecial}`, pips(u.special, CFG.maxSpecial)];
   if (id === 'laserUp') return [`${laserInterval(u).toFixed(1)}초`, pips(u.laser, CFG.maxLaserLv)];
   return ['', ''];
@@ -2135,8 +2138,7 @@ const Admin = (() => {
     ['speed', '공 속도 단계', CFG.speedLvMin, CFG.speedLvMax],
     ['balls', '공 개수', 1, CFG.maxBalls],
     ['power', '공 파워', 1, CFG.maxPower],
-    ['pierce', '관통탄', 0, 1],
-    ['blast', '폭발탄', 0, 1],
+    ['pierce', '관통탄', 0, CFG.maxPierce],
     ['special', '특수 블록', 0, CFG.maxSpecial],
     ['laser', '레이저 냉각', 0, CFG.maxLaserLv],
   ];
