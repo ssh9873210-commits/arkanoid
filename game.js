@@ -119,7 +119,7 @@ const game = {
   bannerT: 0,
   clearT: 0,
   shake: 0,
-  best: Number(localStorage.getItem('cosmicBest') || 0),
+  best: (() => { try { return Number(localStorage.getItem('cosmicBest') || 0); } catch { return 0; } })(),
 };
 
 /* ---------- 배경 (별 / 성운 / 행성) ---------- */
@@ -480,7 +480,7 @@ function gameOver() {
   game.mode = 'over';
   if (game.score > game.best) {
     game.best = game.score;
-    localStorage.setItem('cosmicBest', String(game.best));
+    try { localStorage.setItem('cosmicBest', String(game.best)); } catch {}
   }
   document.getElementById('overResult').innerHTML =
     `도달 섹터 <b>${game.stage}</b><br>점수 <b>${game.score.toLocaleString()}</b><br>최고 점수 ${game.best.toLocaleString()}`;
