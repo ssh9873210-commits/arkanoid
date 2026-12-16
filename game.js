@@ -2,7 +2,7 @@
 
 /* =========================================================
  *  COSMIC BREAKER — 초안
- *  흐름: 스테이지(섹터) → 연구실 → 스테이지 → 연구실 ...
+ *  흐름: 스테이지(스테이지) → 연구실 → 스테이지 → 연구실 ...
  * ========================================================= */
 
 const W = 800;
@@ -13,6 +13,7 @@ const FRAME = 16;   // 좌우 금속 프레임 두께 (= 벽)
 const CFG = {
   startLives: 3,
   energyPerClear: 2,
+  energyBonusEvery5: 1,  // 5스테이지마다 클리어 보너스 에너지
 
   // 스테이지 진행에 따른 기본값 변화 (한계값 포함)
   baseSpeed: 340,        // 1스테이지 공 속도 (px/s)
@@ -34,7 +35,7 @@ const CFG = {
   speedLvMin: -5,  speedLvMax: 5,
   maxBalls: 5,
   maxPower: 8,
-  maxSpecial: 3,         // 특수 블록 업그레이드 최대 단계 (단계당 섹터마다 1개)
+  maxSpecial: 3,         // 특수 블록 업그레이드 최대 단계 (단계당 스테이지마다 1개)
   specialCostStep: 2,    // 특수 블록 유도 비용: 1 → 3 → 5
   maxLaserLv: 5,
 
@@ -49,22 +50,28 @@ const CFG = {
   laserBonus: 1,         // 레이저 피해 = 공 파워 + 1
 
   // 특수 블록
-  bombDmgBonus: 3,       // 폭발 블록 피해 = 공 파워 + 3
   splitBalls: 5,         // 분열 블록: 공 +5개
   pierceTime: 10,        // 관통 블록 지속 (초)
   laserBlockShots: 10,   // 레이저 블록: 무작위 블록 10개 파괴
   lightTime: 6,          // 광속 블록 지속 (초)
   lightSpeedMul: 3,      // 광속 블록: 공 속도 배수 (한계 무시)
   lightPaddleRatio: 0.55, // 광속 블록: 함선 길이 = 화면 가로 × 0.55
-  scoreBoost: 1.5,       // 점수 블록: 이번 섹터 점수 배수
+  scoreBoost: 1.5,       // 점수 블록: 이번 스테이지 점수 배수
   maxBallsOnField: 40,
 
   // 최종 적용값의 절대 한계
   absPaddleMin: 40, absPaddleMax: 240,
   absSpeedMin: 200, absSpeedMax: 950,
 
+  // 천장 하강 (10스테이지부터): 시간이 지나면 천장과 블록 전체가 내려옴
+  ceilStartStage: 10,
+  ceilDelay: 4,          // 발사 후 이 시간(초)이 지나면 시작
+  ceilSpeed: 2.5,        // 내려오는 속도 (px/s)
+  ceilSpeedPerStage: 0.25, // 10스테이지 이후 스테이지당 추가 속도 (최대 6)
+  ceilMinGap: 90,        // 가장 낮은 블록과 함선 사이 최소 간격 (여기서 멈춤)
+
   // 블록
-  cols: 12,              // 맵은 가로 10칸으로 설계, 4섹터부터 양옆 1칸씩 넓혀 12칸
+  cols: 12,              // 맵은 가로 10칸으로 설계, 4스테이지부터 양옆 1칸씩 넓혀 12칸
   blockH: 22,
   blockGap: 3,
   blockTop: 58,
@@ -85,7 +92,7 @@ const UPGRADES = [
   { id: 'speedUp',    icon: 'fast',   name: '오버드라이브',  cost: 1, type: 'risk',
     desc: `공 속도 +${pct(CFG.riskSpeedPct)}%, 획득 점수 +${pct(CFG.riskBonus)}%` },
   { id: 'specialUp',  icon: 'special', name: '특수 블록 유도', cost: 1, type: 'normal',
-    desc: '섹터마다 특수 블록 +1개 (최대 3단계, 살 때마다 비용 +2)' },
+    desc: '스테이지마다 특수 블록 +1개 (최대 3단계, 살 때마다 비용 +2)' },
   { id: 'laserUp',    icon: 'laser',  name: '레이저 냉각',   cost: 2, type: 'normal',
     desc: `함선 레이저 주기 -${CFG.laserStep}초` },
   { id: 'ballUp',     icon: 'multi',  name: '플라즈마 분열', cost: 4, type: 'major',
@@ -225,7 +232,7 @@ function ballSpeed() { return game.speed * (game.fx.lightT > 0 ? CFG.lightSpeedM
 function calcMult(up) {
   return 1 + CFG.riskBonus * (Math.max(0, -up.paddle) + Math.max(0, up.speed));
 }
-// 섹터에서 쓸 수 있는 최대 줄 수: 초반은 짧게(1섹터 2줄, 2섹터 3줄, 3섹터 4줄), 이후 2섹터마다 한 줄씩 (최대 CFG.maxRows)
+// 스테이지에서 쓸 수 있는 최대 줄 수: 초반은 짧게(1스테이지 2줄, 2스테이지 3줄, 3스테이지 4줄), 이후 2스테이지마다 한 줄씩 (최대 CFG.maxRows)
 function stageRows(stage) {
   if (stage <= 3) return stage + 1;
   return Math.min(4 + Math.floor((stage - 3) / 2), CFG.maxRows);
@@ -233,11 +240,11 @@ function stageRows(stage) {
 // 블록이 장갑 블록(체력 2 이상)으로 나올 확률 (초반은 낮게)
 function stageToughChance(stage) {
   if (stage <= 3) return [0, 0, 0.08, 0.14][stage];
-  return Math.min(0.65, 0.18 + stage * 0.04);
+  return Math.min(0.8, 0.2 + stage * 0.04);
 }
-// 중후반 밀도: 맵의 빈칸 중 이 비율만큼 블록을 추가로 채움 (4섹터부터 조금씩, 최대 55%)
-function stageFill(stage) {
-  return stage < 4 ? 0 : Math.min(0.55, (stage - 3) * 0.07);
+// 일반 블록의 최소 체력: 9스테이지부터 5스테이지마다 +1 (최대 체력보다 1 낮게)
+function stageMinHp(stage) {
+  return clamp(1 + Math.floor((stage - 4) / 5), 1, Math.max(1, stageMaxHp(stage) - 1));
 }
 function stageMaxHp(stage) {
   return Math.min(CFG.maxBlockHp, 1 + Math.floor(stage / 2));
@@ -275,6 +282,7 @@ const game = {
   beams: [],
   fx: { pierceT: 0, lightT: 0, scoreX: false },
   laserT: 0,
+  ceil: 40,
   paddle: { x: W / 2, y: H - 46, w: 150, h: 16, targetX: W / 2 },
   speed: 300,
   mult: 1,
@@ -447,86 +455,263 @@ function makeCracks(w, h) {
   return out;
 }
 
-/* 블록 배치 맵 (가로 10칸)
- *  # : 일반 블록 (섹터에 따라 장갑 블록이 섞임)
- *  @ : 핵심 블록 (그 섹터의 최대 체력에 가까운 장갑)
+/* ---------- 블록 배치 ----------
+ *  # : 일반 블록 (스테이지에 따라 장갑 블록이 섞임)
+ *  @ : 핵심 블록 (그 스테이지의 최대 체력 장갑)
  *  . : 빈칸
- * 섹터마다 그 섹터의 최대 줄 수에 맞는 맵 중에서, 최근에 나온 맵을 피해 무작위로 고르고 좌우 반전도 섞는다. */
-const MAPS = [
+ * 1~3스테이지: 손으로 그린 작은 맵 (가로 10칸, 가운데 배치)
+ * 4스테이지~ : 모양 생성기 20여 종이 가로 12칸 맵을 만들고, 스테이지 목표 개수까지 모양을 두껍게 키움 */
+const EARLY_MAPS = [
   { name: '방어선', map: ['##########', '##########'] },
   { name: '관문', map: ['##.####.##', '##.####.##', '##.####.##'] },
   { name: '지그재그', map: ['##..##..##', '.##..##..#', '..##..##..'] },
   { name: '화살촉', map: ['....##....', '..######..', '##########'] },
   { name: '이중 궤도', map: ['##########', '..........', '##########'] },
-  { name: '파도', map: ['##....##..', '.##..##.##', '..####...#', '...##.....'] },
-  { name: '갈라진 벽', map: ['####..####', '####..####', '..........', '###.##.###'] },
   { name: '미니 피라미드', map: ['....##....', '...####...', '..######..', '.###@@###.'] },
   { name: '두 개의 섬', map: ['.###..###.', '#####.####', '#@@##.##@@', '.###..###.'] },
-  { name: '징검다리', map: ['#.#.#.#.#.', '.#.#.#.#.#', '#.#.#.#.#.', '.#.#.#.#.#'] },
-  { name: '행성과 고리', map: ['...####...', '..######..', '##########', '..##@@##..', '...####...'] },
-  { name: '위성', map: ['###.##.###', '###@##@###', '###.##.###', '....##....', '....@@....'] },
-  { name: '계단', map: ['##........', '####......', '######....', '########..', '##########'] },
-  { name: '혜성', map: ['.......###', '....######', '..#####@@#', '....######', '.......###'] },
-  { name: '바코드', map: ['##.#.###.#', '##.#.###.#', '##.#.@##.#', '##.#.###.#', '##.#.###.#'] },
-  { name: 'X 교차로', map: ['##......##', '.##....##.', '..##@@##..', '..##@@##..', '.##....##.', '##......##'] },
-  { name: '요새', map: ['##########', '#........#', '#.@@@@@@.#', '#.@@@@@@.#', '#........#', '##########'] },
-  { name: '운석 무리', map: ['##....##..', '##....##..', '...##....#', '...##...##', '##.....##.', '##........'] },
-  { name: '방패', map: ['.########.', '##########', '##@@##@@##', '.##@@@@##.', '..######..', '....##....'] },
-  { name: '로켓', map: ['....##....', '...####...', '...#@@#...', '...####...', '..######..', '.##.##.##.', '.#..##..#.'] },
-  { name: '별', map: ['....##....', '....##....', '##########', '.###@@###.', '..######..', '.###..###.', '.##....##.'] },
-  { name: '쌍둥이 탑', map: ['.##....##.', '.##....##.', '.@@....@@.', '.##....##.', '.##.##.##.', '.########.', '##########'] },
-  { name: '모래시계', map: ['##########', '.########.', '..######..', '....@@....', '..######..', '.########.', '##########'] },
-  { name: '다이아몬드', map: ['....##....', '...####...', '..##@@##..', '.##@@@@##.', '..##@@##..', '...####...', '....##....'] },
-  { name: '사다리', map: ['#........#', '##########', '#........#', '###@##@###', '#........#', '##########', '#........#'] },
-  { name: '과녁', map: ['##########', '#........#', '#.######.#', '#.#.@@.#.#', '#.######.#', '#........#', '##########'] },
-  { name: '소용돌이 은하', map: ['##########', '.........#', '.#######.#', '.#.@@..#.#', '.#.#####.#', '.#.......#', '.#########', '..........'] },
-  { name: '우주 정거장', map: ['....##....', '#..####..#', '##########', '#.#@##@#.#', '##########', '#..####..#', '....##....', '....@@....'] },
-  { name: '성운 구름', map: ['..###.....', '.#####..##', '###@###.##', '.#####.###', '..###..#@#', '......####', '..##...##.', '.####.....'] },
-  { name: '격자 감옥', map: ['##########', '#.#.##.#.#', '##########', '#.#@##@#.#', '##########', '#.#.##.#.#', '##########', '..........'] },
+  { name: '파도', map: ['##....##..', '.##..##.##', '..####...#', '...##.....'] },
+  { name: '갈라진 벽', map: ['####..####', '####..####', '..........', '###.##.###'] },
 ];
 
-function pickMap(stage) {
-  if (stage === 1) return { ...MAPS[0], mirror: false };
-  const maxRows = stageRows(stage);
+// 생성기: (R줄, C칸, k=굵기 0~1) → 각 칸이 블록인지 판정하는 함수 cell(r, c) 를 돌려줌 ('#', '@', 또는 false)
+const cx0 = (C) => (C - 1) / 2;
+const GENERATORS = [
+  { name: '고리 성운', fn: (R, C, k) => {
+    const n = k < 0.5 ? 2 : 3;
+    return (r, c) => {
+      const d = Math.hypot((c - cx0(C)) / (C / 2), (r - (R - 1) / 2) / (R / 2));
+      if (d < 0.22) return '@';
+      return (d * n) % 1 < 0.35 + k * 0.4 && d < 1.05 ? '#' : false;
+    };
+  } },
+  { name: '쌍성', fn: (R, C, k) => (r, c) => {
+    const rad = 0.42 + k * 0.25;
+    for (const px of [C * 0.25, C * 0.75 - 1]) {
+      const d = Math.hypot((c - px) / (C / 4), (r - (R - 1) / 2) / (R / 2));
+      if (d < 0.25) return '@';
+      if (d < rad + 0.55) return '#';
+    }
+    return Math.abs(r - (R - 1) / 2) < 0.6 && k > 0.4 ? '#' : false;
+  } },
+  { name: '사인 물결', fn: (R, C, k) => {
+    const ph = rand(0, 6.28), f = rand(0.45, 0.75);
+    return (r, c) => Math.abs(r - (R - 1) / 2 - Math.sin(c * f + ph) * (R / 2 - 1)) < 0.7 + k * 1.6 ? '#' : false;
+  } },
+  { name: '이중 나선', fn: (R, C, k) => {
+    const ph = rand(0, 6.28);
+    return (r, c) => {
+      const y1 = (R - 1) / 2 + Math.sin(c * 0.6 + ph) * (R / 2 - 0.5);
+      const y2 = (R - 1) / 2 - Math.sin(c * 0.6 + ph) * (R / 2 - 0.5);
+      if (Math.abs(r - y1) < 0.6 && Math.abs(r - y2) < 0.6) return '@';
+      return Math.abs(r - y1) < 0.5 + k || Math.abs(r - y2) < 0.5 + k ? '#' : false;
+    };
+  } },
+  { name: '사선 띠', fn: (R, C, k) => {
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    return (r, c) => (((c + dir * r) % 4) + 4) % 4 < 1 + k * 2 ? '#' : false;
+  } },
+  { name: '큰 체스판', fn: (R, C, k) => (r, c) => {
+    const on = (Math.floor(c / 2) + Math.floor(r / 2)) % 2 === 0;
+    return on ? (r % 2 === 0 && c % 2 === 0 ? '@' : '#') : Math.random() < k * 0.6 ? '#' : false;
+  } },
+  { name: '소행성대', sym: true, fn: (R, C, k) => {
+    // 대칭 잡음 → 세포 자동자로 다듬어 덩어리 모양 만들기
+    let g = Array.from({ length: R }, () => Array.from({ length: C / 2 }, () => Math.random() < 0.38 + k * 0.25));
+    for (let it = 0; it < 2; it++) {
+      g = g.map((row, r) => row.map((v, c) => {
+        let n = 0;
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue;
+          const rr = r + dr, cc = c + dc;
+          if (rr < 0 || rr >= R) continue;
+          const val = cc < 0 ? false : cc >= C / 2 ? g[rr][C - 1 - cc - C / 2] : g[rr][cc];
+          if (val) n++;
+        }
+        return v ? n >= 3 : n >= 5;
+      }));
+    }
+    return (r, c) => (c < C / 2 ? g[r][c] : g[r][C - 1 - c]) ? (Math.random() < 0.12 ? '@' : '#') : false;
+  } },
+  { name: '피라미드', fn: (R, C, k) => (r, c) => {
+    const half = ((r + 1) / R) * (C / 2) + k;
+    if (Math.abs(c - cx0(C)) < half) return r === R - 1 && Math.abs(c - cx0(C)) < 1.5 ? '@' : '#';
+    return false;
+  } },
+  { name: '역삼각 함대', fn: (R, C, k) => (r, c) => {
+    const half = ((R - r) / R) * (C / 2) + k;
+    if (Math.abs(c - cx0(C)) < half) return r === 0 && Math.abs(c - cx0(C)) < 1.5 ? '@' : '#';
+    return false;
+  } },
+  { name: '모래시계', fn: (R, C, k) => (r, c) => {
+    const t = Math.abs(r - (R - 1) / 2) / (R / 2);
+    return Math.abs(c - cx0(C)) < 1 + t * (C / 2 - 1) + k ? (t < 0.2 ? '@' : '#') : false;
+  } },
+  { name: '다이아몬드 성단', fn: (R, C, k) => (r, c) => {
+    const d = Math.abs(c - cx0(C)) / (C / 2) + Math.abs(r - (R - 1) / 2) / (R / 2);
+    if (d < 0.25) return '@';
+    return d < 0.7 + k * 0.4 && (d < 0.45 || d > 0.6 - k * 0.3) ? '#' : false;
+  } },
+  { name: '거꾸로 도시', fn: (R, C, k) => {
+    const hts = Array.from({ length: C / 2 }, () => randInt(1, R));
+    return (r, c) => {
+      const h = hts[c < C / 2 ? c : C - 1 - c];
+      return r < Math.min(R, h + Math.round(k * 2)) ? (r === h - 1 ? '@' : '#') : false;
+    };
+  } },
+  { name: '도시 스카이라인', fn: (R, C, k) => {
+    const hts = Array.from({ length: C / 2 }, () => randInt(1, R));
+    return (r, c) => {
+      const h = hts[c < C / 2 ? c : C - 1 - c] + Math.round(k * 2);
+      return R - 1 - r < h ? (R - 1 - r === h - 1 ? '@' : '#') : false;
+    };
+  } },
+  { name: '나선 은하', fn: (R, C, k) => {
+    const arms = 2, rot = rand(0, 6.28);
+    return (r, c) => {
+      const x = (c - cx0(C)) / (C / 2), y = (r - (R - 1) / 2) / (R / 2);
+      const d = Math.hypot(x, y);
+      if (d < 0.2) return '@';
+      const a = Math.atan2(y, x) + rot - d * 3.2;
+      return ((a * arms) / (Math.PI * 2) % 1 + 1) % 1 < 0.3 + k * 0.35 && d < 1.1 ? '#' : false;
+    };
+  } },
+  { name: '십자 성좌', fn: (R, C, k) => {
+    const pts = [[1, 2], [1, 9], [R - 2, 5.5], [Math.floor(R / 2), 2.5], [Math.floor(R / 2), 8.5]];
+    return (r, c) => {
+      for (const [pr, pc] of pts) {
+        const dr = Math.abs(r - pr), dc = Math.abs(c - pc);
+        if (dr < 0.6 && dc < 0.6) return '@';
+        if ((dr < 0.6 && dc < 1.6 + k) || (dc < 0.6 && dr < 1.4 + k)) return '#';
+      }
+      return false;
+    };
+  } },
+  { name: '요새', fn: (R, C, k) => (r, c) => {
+    const edge = r === 0 || r === R - 1 || c === 0 || c === C - 1;
+    const gate = (c === 3 || c === C - 4) && r === R - 1;
+    if (edge && !gate) return '#';
+    const inner = r >= 2 && r <= R - 3 && c >= 3 && c <= C - 4;
+    if (inner) return Math.abs(c - cx0(C)) < 1.5 ? '@' : k > 0.3 ? '#' : false;
+    return k > 0.7 && (r === 1 || r === R - 2) ? '#' : false;
+  } },
+  { name: '갈매기 편대', fn: (R, C, k) => (r, c) => {
+    const v = (r + Math.abs(c - cx0(C)) * 0.8) % 3;
+    return v < 1 + k ? '#' : false;
+  } },
+  { name: '격자 정거장', fn: (R, C, k) => (r, c) => {
+    if (r % 3 === 0) return '#';
+    if (c % 4 === 0 || c % 4 === 3) return k > 0.5 || r % 3 === 1 ? '#' : false;
+    return (r % 3 === 1 && c % 4 === 1) ? '@' : false;
+  } },
+  { name: '포탈', fn: (R, C, k) => (r, c) => {
+    const pill = c < 2 + k * 1.5 || c > C - 3 - k * 1.5;
+    const arc = Math.abs(Math.hypot((c - cx0(C)) / (C / 2), (r - R) / R) - 0.75) < 0.12 + k * 0.12;
+    if (pill) return r === Math.floor(R / 2) ? '@' : '#';
+    return arc ? '#' : false;
+  } },
+  { name: '벽돌 성벽', stagger: true, fn: (R, C, k) => (r, c) => {
+    if (r % 2 === 1 && c === C - 1) return false;
+    const crack = (r * 7 + c * 3) % (k > 0.5 ? 11 : 5) === 0;
+    return crack ? false : (r === 0 ? '@' : '#');
+  } },
+  { name: '벌집', stagger: true, fn: (R, C, k) => (r, c) => {
+    if (r % 2 === 1 && c === C - 1) return false;
+    const hole = (c + (r % 4 < 2 ? 0 : 2)) % 4 === 0;
+    return hole && k < 0.8 ? false : (r % 4 === 1 && c % 4 === 2 ? '@' : '#');
+  } },
+];
+
+// 스테이지가 오를수록 블록이 많아짐 (4스테이지 32개 → 스테이지당 +5, 최대 84: 모양이 보이도록 빈칸은 남김)
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function stageTargetBlocks(stage) { return Math.min(84, 32 + (stage - 4) * 5); }
+
+function generateMap(stage) {
+  const R = stageRows(stage), C = CFG.cols;
   const recent = game.recentMaps || [];
-  let pool = MAPS.slice(1).filter((m) => m.map.length <= maxRows && m.map.length >= maxRows - (stage >= 6 ? 1 : 2) && !recent.includes(m.name));
-  if (!pool.length) pool = MAPS.slice(1).filter((m) => m.map.length <= maxRows && !recent.includes(m.name));
-  if (!pool.length) pool = MAPS.slice(1).filter((m) => m.map.length <= maxRows);
-  const m = pool[Math.floor(Math.random() * pool.length)];
-  game.recentMaps = [m.name, ...recent].slice(0, 6);
-  return { ...m, mirror: Math.random() < 0.5 };
+  let pool = GENERATORS.filter((g) => !recent.includes(g.name));
+  const gen = pool[Math.floor(Math.random() * pool.length)];
+  game.recentMaps = [gen.name, ...recent].slice(0, 8);
+  const target = stageTargetBlocks(stage);
+
+  // 굵기 k를 올려가며 목표 개수에 가까운 모양 찾기
+  let grid;
+  for (let k = 0; k <= 1.0001; k += 0.1) {
+    const cell = gen.fn(R, C, k);
+    grid = Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => cell(r, c) || '.'));
+    if (count(grid) >= target * 0.85) break;
+  }
+  // 그래도 모자라면 기존 블록 옆으로 덧붙여 모양을 두껍게 (좌우 대칭 유지)
+  let guard = 0;
+  while (count(grid) < target && guard++ < 200) {
+    const cand = [];
+    for (let r = 0; r < R; r++) for (let c = 0; c < C / 2; c++) {
+      if (grid[r][c] !== '.') continue;
+      const nb = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].some(([rr, cc]) => rr >= 0 && rr < R && cc >= 0 && cc < C && grid[rr][cc] !== '.');
+      if (nb) cand.push([r, c]);
+    }
+    if (!cand.length) break;
+    const [r, c] = cand[Math.floor(Math.random() * cand.length)];
+    grid[r][c] = '#';
+    if (!gen.stagger) grid[r][C - 1 - c] = '#';
+  }
+  // 핵심(@) 블록이 너무 많으면 일부만 남김
+  const cores = [];
+  grid.forEach((row, r) => row.forEach((v, c) => { if (v === '@' && c < C / 2) cores.push([r, c]); }));
+  const maxCores = Math.max(1, Math.round(target * 0.04));
+  shuffle(cores).slice(maxCores).forEach(([r, c]) => {
+    grid[r][c] = '#';
+    if (grid[r][C - 1 - c] === '@') grid[r][C - 1 - c] = '#';
+  });
+  if (Math.random() < 0.5 && !gen.stagger) grid = grid.map((row) => row.reverse());
+  return { name: gen.name, grid, stagger: !!gen.stagger };
+  function count(g) { return g.reduce((a, row) => a + row.filter((v) => v !== '.').length, 0); }
+}
+
+function earlyMap(stage) {
+  const maxRows = stageRows(stage);
+  let m;
+  if (stage === 1) m = EARLY_MAPS[0];
+  else {
+    const pool = EARLY_MAPS.slice(1).filter((x) => x.map.length <= maxRows && x.map.length >= maxRows - 1);
+    m = pool[Math.floor(Math.random() * pool.length)];
+  }
+  const mirror = stage > 1 && Math.random() < 0.5;
+  const grid = m.map.map((line) => [...`.${mirror ? [...line].reverse().join('') : line}.`]);
+  return { name: m.name, grid, stagger: false };
 }
 
 function buildStage(stage) {
-  const picked = pickMap(stage);
+  const picked = stage <= 3 ? earlyMap(stage) : generateMap(stage);
   game.mapName = picked.name;
   const maxHp = stageMaxHp(stage);
+  const minHp = stageMinHp(stage);
   const toughChance = stageToughChance(stage);
-  const bw = (W - CFG.sideMargin * 2 - CFG.blockGap * (CFG.cols - 1)) / CFG.cols;
-  const rows = picked.map.length;
-  const fill = stageFill(stage);
+  const step = CFG.blockGap;
+  const bw = (W - CFG.sideMargin * 2 - step * (CFG.cols - 1)) / CFG.cols;
+  const rows = picked.grid.length;
 
   const blocks = [];
   for (let r = 0; r < rows; r++) {
-    let line = picked.mirror ? [...picked.map[r]].reverse().join('') : picked.map[r];
-    // 1~3섹터: 가운데 10칸만 사용 (블록 수 그대로) / 4섹터부터: 양 끝 칸을 한 칸씩 복제해 12칸
-    line = stage <= 3 ? `.${line}.` : `${line[0]}${line}${line[9]}`;
+    const shift = picked.stagger && r % 2 === 1 ? (bw + step) / 2 : 0;
     for (let c = 0; c < CFG.cols; c++) {
-      let ch = line[c];
-      if (ch === '.' && Math.random() < fill) ch = '#';
+      const ch = picked.grid[r][c];
       if (ch !== '#' && ch !== '@') continue;
-      let hp = 1;
+      let hp = minHp;
       if (ch === '@') {
-        hp = Math.max(1, maxHp - (Math.random() < 0.4 ? 1 : 0));
+        hp = maxHp;
       } else if (Math.random() < toughChance) {
         // 위쪽 줄일수록 단단한 블록이 나오기 쉽게
         const topBias = 1 - r / rows;
-        hp = clamp(Math.round(rand(2, maxHp) * (0.6 + 0.4 * topBias) + 0.4), 2, Math.max(2, maxHp));
+        hp = clamp(Math.round(rand(Math.max(2, minHp), maxHp) * (0.6 + 0.4 * topBias) + 0.4), Math.max(2, minHp), Math.max(2, maxHp));
         if (maxHp < 2) hp = 1;
       }
       blocks.push({
-        x: CFG.sideMargin + c * (bw + CFG.blockGap),
-        y: CFG.blockTop + r * (CFG.blockH + CFG.blockGap),
+        x: CFG.sideMargin + c * (bw + step) + shift,
+        y: CFG.blockTop + r * (CFG.blockH + step),
         w: bw, h: CFG.blockH,
         hp, maxHp: hp, alive: true, hitT: 0, cracks: makeCracks(bw, CFG.blockH), hue: (r + stage) % 3,
       });
@@ -539,7 +724,6 @@ function buildStage(stage) {
 /* ---------- 특수 블록 ---------- */
 // weight: 나올 확률 비중 (에너지 블록은 낮게)
 const SPECIALS = {
-  bomb:   { name: '폭발',   color: '#ff6a2b', weight: 16 },
   split:  { name: '분열',   color: '#4dffc3', weight: 14 },
   pierce: { name: '관통',   color: '#9fd8ff', weight: 14 },
   laser:  { name: '레이저', color: '#ff3b5c', weight: 14 },
@@ -551,7 +735,7 @@ function randomSpecialKind() {
   const kinds = Object.keys(SPECIALS);
   let r = Math.random() * kinds.reduce((a, k) => a + SPECIALS[k].weight, 0);
   for (const k of kinds) { r -= SPECIALS[k].weight; if (r <= 0) return k; }
-  return 'bomb';
+  return 'split';
 }
 // 기존 블록 자리를 특수 블록으로 바꿈 (체력 1)
 function makeSpecial(bl, kind) {
@@ -573,9 +757,6 @@ function triggerSpecial(bl) {
   const cx = bl.x + bl.w / 2, cy = bl.y + bl.h / 2;
   game.floaters.push({ x: cx, y: cy + 14, text: sp.name, t: 1.1, color: sp.color, big: true });
   switch (kind) {
-    case 'bomb':
-      explode(cx, cy, 1.6, 2.2, game.up.power + CFG.bombDmgBonus, bl, sp.color, true);
-      break;
     case 'split': {
       const room = CFG.maxBallsOnField - game.balls.length;
       for (let i = 0; i < Math.min(CFG.splitBalls, room); i++) {
@@ -652,6 +833,9 @@ function startStage() {
   game.beams = [];
   game.fx = { pierceT: 0, lightT: 0, scoreX: false };
   game.laserT = laserInterval(game.up);
+  game.ceil = 40;
+  game.ceilT = 0;
+  game.ceilMoving = false;
   game.bannerT = 2.4;
   serve();
 }
@@ -777,12 +961,28 @@ function updateEffects(dt) {
     fx.lightT = Math.max(0, fx.lightT - dt);
     if (fx.lightT === 0) for (const b of game.balls) normalizeVelocity(b);  // 원래 속도로
   }
+  updateCeiling(dt);
   // 함선 기본 레이저
   game.laserT -= dt;
   if (game.laserT <= 0) {
     game.laserT = laserInterval(game.up);
     fireLaser(1, game.up.power + CFG.laserBonus);
   }
+}
+
+function updateCeiling(dt) {
+  game.ceilMoving = false;
+  if (game.stage < CFG.ceilStartStage) return;
+  game.ceilT += dt;
+  if (game.ceilT < CFG.ceilDelay) return;
+  let lowest = 0;
+  for (const bl of game.blocks) if (bl.alive) lowest = Math.max(lowest, bl.y + bl.h);
+  if (lowest >= game.paddle.y - CFG.ceilMinGap) return;
+  const v = Math.min(6, CFG.ceilSpeed + (game.stage - CFG.ceilStartStage) * CFG.ceilSpeedPerStage);
+  const dy = Math.min(v * dt, game.paddle.y - CFG.ceilMinGap - lowest);
+  game.ceil += dy;
+  for (const bl of game.blocks) bl.y += dy;
+  game.ceilMoving = true;
 }
 
 function updatePaddle(dt) {
@@ -842,7 +1042,7 @@ function stepBall(b, dt) {
   // 벽
   if (b.x < FRAME + b.r) { b.x = FRAME + b.r; b.vx = Math.abs(b.vx); Sfx.play('wall'); }
   if (b.x > W - FRAME - b.r) { b.x = W - FRAME - b.r; b.vx = -Math.abs(b.vx); Sfx.play('wall'); }
-  if (b.y < b.r + 40) { b.y = b.r + 40; b.vy = Math.abs(b.vy); Sfx.play('wall'); }
+  if (b.y < b.r + game.ceil) { b.y = b.r + game.ceil; b.vy = Math.abs(b.vy); Sfx.play('wall'); }
 
   // 바닥
   if (game.god && b.y + b.r > H) { b.y = H - b.r; b.vy = -Math.abs(b.vy); Sfx.play('wall'); }
@@ -949,7 +1149,8 @@ function loseLife() {
 function stageClear() {
   game.mode = 'clear';
   game.clearT = 1.8;
-  game.energy += CFG.energyPerClear;
+  game.clearBonus = game.stage % 5 === 0 ? CFG.energyBonusEvery5 : 0;
+  game.energy += CFG.energyPerClear + game.clearBonus;
   Sfx.play('clear');
   game.balls.forEach((b) => spawnSparks(b.x, b.y, '#ffe066', 20, 260));
 }
@@ -962,7 +1163,7 @@ function gameOver() {
     try { localStorage.setItem('cosmicBest', String(game.best)); } catch {}
   }
   document.getElementById('overResult').innerHTML =
-    `<div><span>도달 섹터</span><b>${game.stage}</b></div>
+    `<div><span>도달 스테이지</span><b>${game.stage}</b></div>
      <div><span>점수</span><b>${game.score.toLocaleString()}</b></div>
      <div><span>최고 점수</span><b>${game.best.toLocaleString()}</b></div>` +
     (game.cheated ? '<p class="note">관리자 모드를 사용해 최고 점수에 기록되지 않았어요.</p>' : '');
@@ -1021,6 +1222,7 @@ function draw() {
   drawFrames();
 
   if (game.mode !== 'title') {
+    drawCeiling();
     drawBlocks();
     drawPaddle();
     drawRings();
@@ -1032,6 +1234,25 @@ function draw() {
 
   if (game.mode !== 'title') drawHUD();
   drawMessages();
+}
+
+// 내려오는 천장: 경고 줄무늬 금속판 + 붉은 네온 가장자리
+function drawCeiling() {
+  const h = game.ceil - 40;
+  if (h <= 0.5) return;
+  ctx.save();
+  const g = ctx.createLinearGradient(0, 40, 0, game.ceil);
+  g.addColorStop(0, '#0c0f1a'); g.addColorStop(1, '#2a3048');
+  ctx.fillStyle = g; ctx.fillRect(FRAME, 40, W - FRAME * 2, h);
+  ctx.beginPath(); ctx.rect(FRAME, Math.max(40, game.ceil - 10), W - FRAME * 2, Math.min(10, h)); ctx.clip();
+  ctx.fillStyle = '#ffb02e';
+  for (let x = FRAME - 20; x < W; x += 20) { ctx.beginPath(); ctx.moveTo(x, game.ceil); ctx.lineTo(x + 10, game.ceil - 10); ctx.lineTo(x + 18, game.ceil - 10); ctx.lineTo(x + 8, game.ceil); ctx.fill(); }
+  ctx.restore();
+  ctx.save();
+  ctx.shadowColor = '#ff3b5c'; ctx.shadowBlur = 10;
+  ctx.fillStyle = game.ceilMoving && Math.sin(game.t * 8) > 0 ? '#ff7a8f' : '#ff3b5c';
+  ctx.fillRect(FRAME, game.ceil - 2, W - FRAME * 2, 2);
+  ctx.restore();
 }
 
 function drawBlocks() {
@@ -1086,10 +1307,7 @@ function paintSpecial(c, w, h, kind) {
   c.shadowColor = col; c.shadowBlur = 8;
   c.strokeStyle = '#ffffff'; c.fillStyle = '#ffffff'; c.lineWidth = 1.8; c.lineCap = 'round'; c.lineJoin = 'round';
   c.beginPath();
-  if (kind === 'bomb') {
-    c.arc(cx - 1, cy + 1, 5, 0, Math.PI * 2); c.fill();
-    c.beginPath(); c.moveTo(cx + 2, cy - 3); c.quadraticCurveTo(cx + 5, cy - 7, cx + 8, cy - 5); c.stroke();
-  } else if (kind === 'split') {
+  if (kind === 'split') {
     for (const [ox, oy] of [[-7, 2], [0, -3], [7, 2]]) { c.beginPath(); c.arc(cx + ox, cy + oy, 2.6, 0, Math.PI * 2); c.fill(); }
   } else if (kind === 'pierce') {
     c.moveTo(cx - 11, cy); c.lineTo(cx + 10, cy); c.moveTo(cx + 5, cy - 4); c.lineTo(cx + 10, cy); c.lineTo(cx + 5, cy + 4);
@@ -1556,11 +1774,11 @@ function drawHUD() {
 
   ctx.textBaseline = 'alphabetic';
 
-  // 왼쪽: 섹터
+  // 왼쪽: 스테이지
   ctx.textAlign = 'left';
   ctx.font = `600 9px ${FONT_D}`;
   ctx.fillStyle = 'rgba(143,233,255,0.6)';
-  ctx.fillText('SECTOR', 16, 15);
+  ctx.fillText('STAGE', 16, 15);
   ctx.font = `800 18px ${FONT_D}`;
   ctx.fillStyle = '#8fe9ff';
   ctx.fillText(String(game.stage).padStart(2, '0'), 16, 34);
@@ -1605,15 +1823,17 @@ function drawEffectChips() {
   if (game.fx.pierceT > 0) chips.push([`관통 ${Math.ceil(game.fx.pierceT)}`, SPECIALS.pierce.color]);
   if (game.fx.lightT > 0) chips.push([`광속 ${Math.ceil(game.fx.lightT)}`, SPECIALS.light.color]);
   if (game.fx.scoreX) chips.push([`점수 x${CFG.scoreBoost}`, SPECIALS.score.color]);
+  if (game.ceilMoving) chips.push(['천장 하강', '#ff7a8f']);
   ctx.font = `700 11px ${FONT_K}`;
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   let x = FRAME + 8;
+  const cy = game.ceil + 9;
   for (const [txt, col] of chips) {
     const tw = ctx.measureText(txt).width + 16;
-    chamfer(ctx, x, 49, tw, 18, 4);
+    chamfer(ctx, x, cy, tw, 18, 4);
     ctx.fillStyle = 'rgba(8,10,24,0.85)'; ctx.fill();
     ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = col; ctx.fillText(txt, x + 8, 58.5);
+    ctx.fillStyle = col; ctx.fillText(txt, x + 8, cy + 9.5);
     x += tw + 6;
   }
   ctx.textBaseline = 'alphabetic';
@@ -1630,7 +1850,7 @@ function drawMessages() {
     ctx.font = `900 46px ${FONT_D}`;
     ctx.fillStyle = '#8fe9ff';
     ctx.shadowColor = '#3cc8ff'; ctx.shadowBlur = 20;
-    ctx.fillText(`SECTOR ${game.stage}`, W / 2, H * 0.55 + 4);
+    ctx.fillText(`STAGE ${game.stage}`, W / 2, H * 0.55 + 4);
     ctx.shadowBlur = 0;
     if (game.mapName) {
       ctx.font = `500 15px ${FONT_K}`;
@@ -1648,10 +1868,10 @@ function drawMessages() {
     ctx.font = `900 44px ${FONT_D}`;
     ctx.fillStyle = '#ffe066';
     ctx.shadowColor = '#ffb300'; ctx.shadowBlur = 24;
-    ctx.fillText('SECTOR CLEAR', W / 2, H * 0.5);
+    ctx.fillText('STAGE CLEAR', W / 2, H * 0.5);
     ctx.shadowBlur = 0;
     ctx.font = `700 19px ${FONT_K}`;
-    const txt = `에너지 +${CFG.energyPerClear}`;
+    const txt = `에너지 +${CFG.energyPerClear + (game.clearBonus || 0)}` + (game.clearBonus ? ' (5스테이지 보너스)' : '');
     const tw = ctx.measureText(txt).width;
     ctx.fillText(txt, W / 2 + 10, H * 0.5 + 46);
     drawBolt(W / 2 - tw / 2 - 6, H * 0.5 + 46, 18, '#ffe066');
@@ -1819,7 +2039,7 @@ function renderLab() {
   const next = game.stage + 1;
   const u = game.up;
   const base = { paddle: 0, speed: 0 };
-  document.getElementById('labSub').textContent = `섹터 ${game.stage} 클리어 · 다음 목적지 섹터 ${next}`;
+  document.getElementById('labSub').textContent = `스테이지 ${game.stage} 클리어 · 다음 목적지 스테이지 ${next}`;
   document.getElementById('labEnergy').textContent = game.energy;
 
   const pw = calcPaddleW(next, u), pwBase = calcPaddleW(next, { ...u, ...base });
@@ -1843,7 +2063,7 @@ function renderLab() {
     <div class="stat"><div class="k">점수 배율</div><div class="v ${mult > 1 ? 'gold' : ''}">x${mult.toFixed(2)}</div><div class="d ${mult > 1 ? 'gold' : ''}">${mult > 1 ? '위험 보너스 적용 중' : '위험 업그레이드 시 상승'}</div></div>
   `;
   document.getElementById('labForecast').innerHTML =
-    `<span>섹터 ${next} 예보</span> 기본 바 길이 ${Math.round(stageBasePaddle(next))} · 기본 공 속도 ${Math.round(stageBaseSpeed(next))} · 최대 장갑 등급 <b>${stageMaxHp(next)}</b> · 함선 레이저 ${laserInterval(u).toFixed(1)}초마다 피해 ${u.power + CFG.laserBonus}`;
+    `<span>스테이지 ${next} 예보</span> 기본 바 길이 ${Math.round(stageBasePaddle(next))} · 기본 공 속도 ${Math.round(stageBaseSpeed(next))} · 최대 장갑 등급 <b>${stageMaxHp(next)}</b> · 함선 레이저 ${laserInterval(u).toFixed(1)}초마다 피해 ${u.power + CFG.laserBonus}`;
 
   const cards = document.getElementById('labCards');
   cards.innerHTML = UPGRADES.map((up) => {
@@ -1961,12 +2181,12 @@ const Admin = (() => {
       <header><b>관리자 모드</b><span class="hint">열려 있는 동안 게임 정지</span><button class="x" data-a="close" aria-label="닫기">×</button></header>
 
       <section>
-        <h4>섹터 이동</h4>
+        <h4>스테이지 이동</h4>
         <div class="row">
-          <button data-a="stage-" aria-label="이전 섹터">−</button>
+          <button data-a="stage-" aria-label="이전 스테이지">−</button>
           <input id="adStage" type="number" min="1" max="99" value="${st}" />
-          <button data-a="stage+" aria-label="다음 섹터">+</button>
-          <button class="go" data-a="go">이 섹터 시작</button>
+          <button data-a="stage+" aria-label="다음 스테이지">+</button>
+          <button class="go" data-a="go">이 스테이지 시작</button>
         </div>
       </section>
 
@@ -2003,7 +2223,7 @@ const Admin = (() => {
       </section>
 
       <section>
-        <h4>현재 적용값 · 섹터 ${st}</h4>
+        <h4>현재 적용값 · 스테이지 ${st}</h4>
         <div class="kv">
           <span>바 길이</span><b>${Math.round(calcPaddleW(st, u))}</b>
           <span>공 속도</span><b>${Math.round(calcSpeed(st, u))}</b>
@@ -2015,10 +2235,10 @@ const Admin = (() => {
       </section>
 
       <section>
-        <h4>섹터별 기본값 (행을 누르면 이동)</h4>
+        <h4>스테이지별 기본값 (행을 누르면 이동)</h4>
         <div class="scroll">
           <table>
-            <thead><tr><th>섹터</th><th>공 속도</th><th>바 길이</th><th>최대 체력</th><th>최대 줄</th><th>장갑 확률</th></tr></thead>
+            <thead><tr><th>스테이지</th><th>공 속도</th><th>바 길이</th><th>최대 체력</th><th>최대 줄</th><th>장갑 확률</th></tr></thead>
             <tbody>${rows.join('')}</tbody>
           </table>
         </div>
