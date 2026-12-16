@@ -12,7 +12,7 @@ const FRAME = 16;   // 좌우 금속 프레임 두께 (= 벽)
 /* ---------- 밸런스 설정 (여기 숫자만 바꿔서 튜닝) ---------- */
 const CFG = {
   startLives: 3,
-  energyPerClear: 2,
+  energyPerClear: 3,
   energyBonusEvery5: 1,  // 5스테이지마다 클리어 보너스 에너지
 
   // 스테이지 진행에 따른 기본값 변화 (한계값 포함)
@@ -24,29 +24,29 @@ const CFG = {
   minStagePaddle: 72,    // 스테이지 진행으로 도달하는 최소 길이
 
   // 업그레이드 1회당 효과
-  paddleStep: 12,        // 함선 확장: 바 길이 +12px
-  riskPaddleStep: 12,    // 경량화 설계: 바 길이 -12px (위험)
-  slowStep: 25,          // 중력 감쇠장: 공 속도 -25
-  riskSpeedStep: 24,     // 오버드라이브: 공 속도 +24 (위험)
-  riskBonus: 0.03,       // 위험 업그레이드 1단계당 점수 +3%
+  paddleStep: 8,         // 함선 확장: 바 길이 +8px
+  riskPaddleStep: 8,     // 경량화 설계: 바 길이 -8px (위험)
+  slowStep: 17,          // 중력 감쇠장: 공 속도 -17
+  riskSpeedStep: 16,     // 오버드라이브: 공 속도 +16 (위험)
+  riskBonus: 0.02,       // 위험 업그레이드 1단계당 점수 +2%
 
-  // 업그레이드 단계 한계
-  paddleLvMin: -4, paddleLvMax: 6,
-  speedLvMin: -5,  speedLvMax: 5,
+  // 업그레이드 단계 한계 (- 쪽: 경량화·감쇠장, + 쪽: 확장·오버드라이브)
+  paddleLvMin: -6, paddleLvMax: 9,   // 바 길이: 경량화 6회(-48), 확장 9회(+72)
+  speedLvMin: -7,  speedLvMax: 8,    // 공 속도: 감쇠장 7회(-119), 오버드라이브 8회(+128)
   maxBalls: 5,
   maxPower: 8,
   maxSpecial: 3,         // 특수 블록 업그레이드 최대 단계 (단계당 스테이지마다 1개)
   specialCostStep: 2,    // 특수 블록 유도 비용: 1 → 3 → 5
-  maxLaserLv: 5,
+  maxLaserLv: 8,         // 레이저 냉각 8회: 9초 → 2.6초
 
   // 관통 / 폭발 업그레이드
   pierceUnlock: [4, 7],  // 관통탄 1단계: 공 파워 4, 2단계: 공 파워 7 필요
   maxPierce: 2,
-  bombDmgBonus: 3,       // 폭발 블록 피해 = 공 파워 + 3          // 패들에 닿을 때마다 관통 충전 = 관통탄 단계 (블록 1개 / 2개)
+  bombDmgBonus: 3,       // 폭발 블록 피해 = 공 파워 + 3
 
   // 함선 레이저 (기본 장착)
   laserBase: 9,          // 발사 주기 (초)
-  laserStep: 1.2,        // 업그레이드 1단계당 주기 감소 (초)
+  laserStep: 0.8,        // 업그레이드 1단계당 주기 감소 (초)
   laserBonus: 1,         // 레이저 피해 = 공 파워 + 1
 
   // 특수 블록
