@@ -195,7 +195,7 @@ kbd {
 .track i.on.core { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
 .stat .track { margin-top: 0; }
 
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .card {
   --cut: 12px;
   --accent: var(--cyan);
@@ -203,27 +203,30 @@ kbd {
     linear-gradient(180deg, color-mix(in srgb, var(--accent) 9%, #141a33), #090c1a) padding-box,
     linear-gradient(150deg, var(--accent), #343e60 30%, #1c2240 70%, color-mix(in srgb, var(--accent) 60%, #1c2240)) border-box;
   border: 1.5px solid transparent;
-  padding: 12px 13px; display: flex; flex-direction: column; gap: 8px;
+  padding: 10px; display: flex; flex-direction: column; gap: 7px;
 }
+.card.locked { filter: grayscale(0.85) brightness(0.75); }
+.card.locked .why { color: var(--dim); }
 .card.risk { --accent: var(--pink); }
 .card.major { --accent: var(--gold); }
-.card .top { display: flex; gap: 10px; align-items: flex-start; flex: 1; }
+.card .top { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; flex: 1; }
 .badge {
   --cut: 7px;
-  flex: none; width: 38px; height: 38px; display: grid; place-items: center;
-  font-size: 19px; color: var(--accent);
+  flex: none; width: 32px; height: 32px; display: grid; place-items: center;
+  font-size: 17px; color: var(--accent);
   clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut));
   background: linear-gradient(180deg, #2a3352, #0d1224) padding-box, linear-gradient(180deg, #c8d0de, #4a5372) border-box;
   border: 1.5px solid transparent;
 }
 .badge .ico { filter: drop-shadow(0 0 5px var(--accent)); }
-.card .name { font-weight: 800; font-size: 15px; }
+.card .name { font-weight: 800; font-size: 14px; }
 .card .desc { font-size: 12px; color: var(--dim); margin-top: 2px; line-height: 1.45; }
 .card .tag { font: 800 9px var(--display); padding: 2px 5px; border-radius: 4px; margin-left: 6px; vertical-align: 2px; background: var(--accent); color: #140a12; }
 .card .perk { font-size: 11px; color: var(--dim); margin-top: 5px; line-height: 1.5; }
 .card .perk b { color: var(--ink); font-weight: 700; }
 .card .perk b.next { color: var(--gold); }
-.lvrow { display: flex; align-items: center; gap: 8px; }
+.lvrow { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.lvrow .lv { text-align: right; }
 .card .lv { font-size: 11px; color: var(--dim); white-space: nowrap; }
 .card .buy {
   --cut: 8px;
@@ -269,6 +272,8 @@ kbd {
   background: rgba(0, 0, 0, 0.4); color: var(--ink); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px;
 }
 .admin .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.admin .grid.sp { grid-template-columns: repeat(4, 1fr); }
+.admin .grid.sp button { padding: 4px 2px; font-size: 12px; }
 .admin .up .lbl { flex: 1; }
 .admin .up .val { width: 34px; text-align: center; font-family: var(--display); font-weight: 800; }
 .admin .wide { width: 100%; margin-top: 4px; }
@@ -284,6 +289,9 @@ kbd {
 .admin tr.cur { background: rgba(255, 111, 145, 0.18); color: #ffd0dc; }
 .admin .scroll { max-height: 230px; overflow-y: auto; }
 
+@container (max-width: 760px) {
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @container (max-width: 640px) {
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -292,3 +300,20 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .overlay, .admin { animation: none; transition: none; }
 }
+
+/* 연구실 압축 (업그레이드 10종이 한 화면에 들어가도록) */
+.panel.lab { padding: 14px 18px; }
+.lab-head { margin-bottom: 10px; }
+.lab-title { font-size: 21px; }
+.stat { padding: 6px 10px; }
+.stat .v { font-size: 18px; margin: 1px 0 4px; }
+.stat .d { margin-top: 3px; }
+.forecast { margin: 7px 0 9px; font-size: 12px; }
+.card { gap: 5px; padding: 8px 9px; }
+.card .top { gap: 4px; }
+.badge { width: 28px; height: 28px; font-size: 15px; }
+.card .name { font-size: 13px; }
+.card .desc { font-size: 11px; line-height: 1.35; }
+.card .buy { min-height: 30px; padding: 3px 8px; font-size: 14px; }
+.card .why { min-height: 12px; margin-top: -2px; }
+.lab-foot .btn { min-height: 40px; padding: 8px 24px; }
