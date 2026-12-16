@@ -2237,7 +2237,8 @@ document.getElementById('bestScore').textContent = game.best.toLocaleString();
  * 테이블 public.cosmic_ranking (nickname, score). 누구나 읽기·등록만 가능 (RLS), 수정·삭제 불가.
  * 아래 키는 공개용(publishable) 키라서 페이지에 넣어도 됩니다. */
 const Ranking = (() => {
-  const URL = 'https://mmkkbcdmeskwqnppwwiq.supabase.co/rest/v1/cosmic_ranking';
+  const BASE = 'https://mmkkbcdmeskwqnppwwiq.supabase.co/rest/v1';
+  const URL = BASE + '/cosmic_ranking';
   const KEY = 'sb_publishable_-S2JA3OLbPDFqUEW_0lzpw_rvQ-G5Sh';
   const TOP = 15;
   const headers = { apikey: KEY, 'Content-Type': 'application/json' };
@@ -2328,8 +2329,28 @@ const Ranking = (() => {
     }
   });
 
+  // ---- 호스트 전용: 서버의 PIN 확인 함수(cosmic_host_*)를 거쳐서만 삭제됨 ----
+  async function rpc(name, body) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const r = await fetch(`${BASE}/rpc/${name}`, { method: 'POST', headers, body: JSON.stringify(body), signal: ctl.signal });
+      if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+      return r.json();
+    } finally { clearTimeout(timer); }
+  }
+  async function fetchTop() {
+    const r = await req(`?select=id,nickname,score,created_at&order=score.desc,created_at.asc&limit=${TOP}`);
+    return r.json();
+  }
+  const host = {
+    check: (pin) => rpc('cosmic_host_check', { p_pin: pin }),
+    remove: (pin, id) => rpc('cosmic_host_delete', { p_pin: pin, p_id: id }),
+    clear: (pin) => rpc('cosmic_host_clear', { p_pin: pin }),
+  };
+
   load();
-  return { load, prepareForm };
+  return { load, prepareForm, fetchTop, host };
 })();
 
 /* ---------- 관리자 모드 ( ` 키 또는 오른쪽 위 렌치 버튼) ---------- */
@@ -2346,6 +2367,85 @@ const Admin = (() => {
   ];
 
   function mark() { game.cheated = true; }
+
+  /* 랭킹 관리: 서버에 저장된 호스트 PIN을 알아야 삭제 가능 (관리자 버튼을 숨기는 것만으로는 보안이 안 되므로) */
+  const esc = (v) => String(v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const rk = { pin: '', unlocked: false, rows: null, msg: '', bad: false, busy: false, arm: null };
+  try { rk.pin = sessionStorage.getItem('cosmicHostPin') || ''; rk.unlocked = !!rk.pin; } catch {}
+
+  function renderRank() {
+    const box = document.getElementById('adRank');
+    if (!box) return;
+    const msg = rk.msg ? `<p class="rk-msg ${rk.bad ? 'bad' : ''}">${esc(rk.msg)}</p>` : '';
+    if (!rk.unlocked) {
+      box.innerHTML = `
+        <h4>랭킹 관리</h4>
+        <div class="row">
+          <input id="adPin" type="password" placeholder="호스트 PIN" autocomplete="off" value="${esc(rk.pin)}" />
+          <button class="go" data-a="rkUnlock" ${rk.busy ? 'disabled' : ''}>잠금 해제</button>
+        </div>${msg}`;
+      return;
+    }
+    const rows = rk.rows;
+    const list = !rows ? '<p class="rk-msg">불러오는 중…</p>'
+      : !rows.length ? '<p class="rk-msg">등록된 기록이 없어요.</p>'
+      : `<ol class="rk-list">${rows.map((r, i) => `
+          <li><span class="n">${i + 1}</span><span class="nm">${esc(r.nickname)}</span><span class="sc">${Number(r.score).toLocaleString()}</span>
+          <button data-a="rkDel" data-k="${Number(r.id)}" class="${rk.arm === String(r.id) ? 'danger' : ''}" ${rk.busy ? 'disabled' : ''}>${rk.arm === String(r.id) ? '정말 삭제' : '삭제'}</button></li>`).join('')}</ol>`;
+    box.innerHTML = `
+      <h4>랭킹 관리 <span class="sub-h">TOP ${rows ? rows.length : ''}</span></h4>
+      ${list}${msg}
+      <div class="grid">
+        <button data-a="rkReload" ${rk.busy ? 'disabled' : ''}>새로고침</button>
+        <button data-a="rkClear" class="${rk.arm === 'all' ? 'danger' : ''}" ${rk.busy || !rows || !rows.length ? 'disabled' : ''}>${rk.arm === 'all' ? '정말 전체 삭제' : '전체 삭제'}</button>
+        <button data-a="rkLock">잠금</button>
+      </div>`;
+  }
+  function setRankMsg(text, bad = false) { rk.msg = text; rk.bad = bad; }
+  async function rankReload() {
+    rk.rows = null; renderRank();
+    try { rk.rows = await Ranking.fetchTop(); }
+    catch { rk.rows = []; setRankMsg('랭킹 서버에 연결할 수 없어요.', true); }
+    renderRank();
+  }
+  async function rankAct(a, k) {
+    if (rk.busy) return;
+    if (a === 'rkLock') {
+      rk.unlocked = false; rk.pin = ''; rk.rows = null; rk.arm = null; setRankMsg('');
+      try { sessionStorage.removeItem('cosmicHostPin'); } catch {}
+      renderRank(); return;
+    }
+    if (a === 'rkReload') { rk.arm = null; rankReload(); return; }
+    // 삭제는 두 번 눌러야 실행
+    const target = a === 'rkClear' ? 'all' : a === 'rkDel' ? String(k) : null;
+    if (target && rk.arm !== target) { rk.arm = target; renderRank(); return; }
+    rk.busy = true; rk.arm = null; setRankMsg('');
+    let reload = false;
+    try {
+      if (a === 'rkUnlock') {
+        const pin = (document.getElementById('adPin')?.value || '').trim();
+        rk.pin = pin;
+        setRankMsg('확인 중…'); renderRank();
+        if (await Ranking.host.check(pin)) {
+          rk.unlocked = true; setRankMsg(''); reload = true;
+          try { sessionStorage.setItem('cosmicHostPin', pin); } catch {}
+        } else setRankMsg('PIN이 맞지 않아요.', true);
+      } else if (a === 'rkDel') {
+        await Ranking.host.remove(rk.pin, Number(k));
+        setRankMsg('기록을 삭제했어요.'); reload = true;
+      } else if (a === 'rkClear') {
+        const n = await Ranking.host.clear(rk.pin);
+        setRankMsg(`기록 ${n}개를 모두 삭제했어요.`); reload = true;
+      }
+    } catch (e) {
+      const pinBad = e && (e.status === 401 || e.status === 403);
+      setRankMsg(pinBad ? 'PIN이 맞지 않아요. 다시 잠금 해제해 주세요.' : '서버에 연결할 수 없어요.', true);
+      if (pinBad) { rk.unlocked = false; try { sessionStorage.removeItem('cosmicHostPin'); } catch {} }
+    } finally {
+      rk.busy = false;
+    }
+    if (reload && rk.unlocked) { await rankReload(); Ranking.load(); } else renderRank();
+  }
 
   // 업그레이드 변경을 진행 중인 스테이지에 바로 반영
   function applyLive() {
@@ -2426,6 +2526,8 @@ const Admin = (() => {
         <button class="wide" data-a="reset">업그레이드 초기화</button>
       </section>
 
+      <section id="adRank"></section>
+
       <section>
         <h4>현재 적용값 · 스테이지 ${st}</h4>
         <div class="kv">
@@ -2448,6 +2550,7 @@ const Admin = (() => {
         </div>
       </section>
     `;
+    renderRank();
   }
 
   function act(a, k) {
@@ -2455,7 +2558,7 @@ const Admin = (() => {
     switch (a) {
       case 'close': close(); return;
       case 'stage-': inp.value = Math.max(1, (+inp.value || 1) - 1); return;
-      case 'stage+': inp.value = Math.min(99, (+inp.value || 1) + 1); return;
+      case 'stage+': inp.value = Math.min(CFG.finalStage, (+inp.value || 1) + 1); return;
       case 'go': goStage(+inp.value); break;
       case 'clear':
         if (game.mode === 'serve' || game.mode === 'play') {
@@ -2507,14 +2610,19 @@ const Admin = (() => {
     const tr = e.target.closest('tr[data-stage]');
     if (tr) { goStage(+tr.dataset.stage); Sfx.play('click'); render(); return; }
     const b = e.target.closest('button[data-a]');
+    if (b && b.dataset.a.startsWith('rk')) { Sfx.play('click'); rankAct(b.dataset.a, b.dataset.k); return; }
     if (b) act(b.dataset.a, b.dataset.k);
   });
   el.addEventListener('keydown', (e) => {
     if (e.target.id === 'adStage' && e.key === 'Enter') { goStage(+e.target.value); render(); }
+    if (e.target.id === 'adPin' && e.key === 'Enter') { e.preventDefault(); rankAct('rkUnlock'); }
     if (e.key === 'Escape' || e.code === 'Backquote') { e.preventDefault(); close(); }
   });
 
-  function open() { game.adminOpen = true; render(); el.classList.add('show'); }
+  function open() {
+    game.adminOpen = true; render(); el.classList.add('show');
+    if (rk.unlocked) rankReload();
+  }
   function close() {
     game.adminOpen = false;
     el.classList.remove('show');

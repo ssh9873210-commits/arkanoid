@@ -408,3 +408,17 @@ body {
 .rank-msg.good { color: var(--cyan-soft); }
 .rank-msg.bad { color: var(--risk); }
 .over-btns { display: flex; gap: 10px; justify-content: center; }
+
+/* 관리자: 랭킹 관리 */
+.admin #adPin { flex: 1; width: auto; text-align: left; letter-spacing: 0.1em; }
+.admin .sub-h { font: 700 10px var(--display); color: var(--cyan-soft); margin-left: 4px; letter-spacing: 0.08em; }
+.admin .rk-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 3px; }
+.admin .rk-list li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 2px 4px 2px 8px; background: rgba(255, 255, 255, 0.04); border-radius: 4px; }
+.admin .rk-list .n { font: 800 11px var(--display); color: var(--dim); }
+.admin .rk-list .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin .rk-list .sc { font: 700 11px var(--display); }
+.admin .rk-list button { padding: 3px 8px; font-size: 11px; min-width: 0; }
+.admin button.danger { background: var(--risk); color: #1a0710; border-color: transparent; }
+.admin .rk-msg { font-size: 12px; color: var(--cyan-soft); margin: 4px 0 8px; }
+.admin .rk-msg.bad { color: var(--risk); }
+.admin #adRank .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

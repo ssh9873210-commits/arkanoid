@@ -102,6 +102,10 @@
 - 관리자 모드를 쓴 판은 등록할 수 없습니다.
 - 저장 위치: Supabase 프로젝트 `block-puzzle`의 `public.cosmic_ranking` 테이블 (nickname, score, created_at).
   RLS로 누구나 읽기·등록만 가능하고 수정·삭제는 막혀 있습니다. 페이지에는 공개용(publishable) 키만 들어 있습니다.
+- 호스트 삭제: 관리자 모드의 "랭킹 관리"에서 호스트 PIN으로 잠금을 해제하면 기록을 하나씩 또는 전체 삭제할 수 있습니다.
+  삭제는 서버 함수(`cosmic_host_delete`, `cosmic_host_clear`)가 PIN을 확인한 뒤에만 실행됩니다.
+  PIN은 `public.cosmic_admin`에 해시로만 저장되고 외부에서 읽을 수 없습니다. 틀린 PIN은 1초 지연됩니다.
+  PIN 변경 (Supabase SQL 편집기): `update public.cosmic_admin set pin_hash = extensions.crypt('새PIN', extensions.gen_salt('bf'));`
 - claude.ai 아티팩트 미리보기는 외부 서버 접속을 막기 때문에 그 안에서는 랭킹이 "연결할 수 없어요"로 표시됩니다.
   GitHub Pages 같은 일반 웹 호스팅이나 로컬에서 `index.html`을 열면 동작합니다.
 
