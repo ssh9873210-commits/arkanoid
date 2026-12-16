@@ -317,3 +317,48 @@ kbd {
 .card .buy { min-height: 30px; padding: 3px 8px; font-size: 14px; }
 .card .why { min-height: 12px; margin-top: -2px; }
 .lab-foot .btn { min-height: 40px; padding: 8px 24px; }
+
+/* ---------- 가독성: 한글 줄바꿈·자간·행간 ---------- */
+body {
+  word-break: keep-all;          /* 한글 단어 중간에서 줄이 끊기지 않게 */
+  overflow-wrap: break-word;
+  line-break: strict;
+  letter-spacing: -0.01em;
+  line-height: 1.5;
+  font-feature-settings: 'tnum';
+  -webkit-font-smoothing: antialiased;
+}
+.sub, .lab-sub, .card .desc, .card .why, .admin h4, .result .note { text-wrap: balance; }
+.sub { line-height: 1.75; letter-spacing: 0; }
+.eyebrow { letter-spacing: 0.34em; }
+.legend { gap: 10px 22px; letter-spacing: 0; }
+.legend > div { white-space: nowrap; }
+.keys { gap: 8px 20px; }
+.keys > span { white-space: nowrap; }
+.keys kbd + kbd { margin-left: 2px; }
+.best { letter-spacing: 0.02em; }
+
+/* 연구실 */
+.lab-title { letter-spacing: 0.02em; }
+.lab-sub { letter-spacing: 0; margin-top: 3px; }
+.stat .k { letter-spacing: 0.02em; }
+.stat .d { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; }
+.forecast { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; line-height: 1.4; }
+.forecast .fc-title { color: var(--ink); font-weight: 700; margin-right: 2px; }
+.forecast .fc-item { white-space: nowrap; }
+.forecast .fc-item em { font-style: normal; color: var(--ink); margin-left: 3px; }
+.forecast .fc-item b { margin-right: 1px; }
+.card .name { letter-spacing: -0.005em; line-height: 1.35; }
+.card .tag { letter-spacing: 0.06em; }
+.card .desc { display: flex; flex-direction: column; gap: 1px; margin-top: 3px; line-height: 1.45; font-size: 11.5px; letter-spacing: 0; }
+.card .desc .d1 { color: #c9d3ea; }
+.card .desc .d2 { color: var(--dim); font-size: 10.5px; }
+.card .lv { letter-spacing: 0; }
+.card .why { letter-spacing: 0; }
+
+/* 결과·관리자 */
+.result span { letter-spacing: 0.02em; margin-bottom: 2px; }
+.admin { line-height: 1.4; }
+.admin h4 { letter-spacing: 0.02em; }
+.admin .hint { letter-spacing: 0; }
+.card .top { padding-bottom: 2px; }

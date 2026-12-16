@@ -87,21 +87,21 @@ const UPGRADES = [
   { id: 'paddleUp',   icon: 'grow',   name: '함선 확장',     cost: 1, type: 'normal',
     desc: `바 길이 +${CFG.paddleStep}` },
   { id: 'speedDown',  icon: 'slow',   name: '중력 감쇠장',   cost: 1, type: 'normal',
-    desc: `공 속도 -${CFG.slowStep}` },
+    desc: `공 속도 −${CFG.slowStep}` },
   { id: 'paddleDown', icon: 'shrink', name: '경량화 설계',   cost: 1, type: 'risk',
-    desc: `바 길이 -${CFG.riskPaddleStep}, 획득 점수 +${pct(CFG.riskBonus)}%` },
+    desc: `바 길이 −${CFG.riskPaddleStep}\n획득 점수 +${pct(CFG.riskBonus)}%` },
   { id: 'speedUp',    icon: 'fast',   name: '오버드라이브',  cost: 1, type: 'risk',
-    desc: `공 속도 +${CFG.riskSpeedStep}, 획득 점수 +${pct(CFG.riskBonus)}%` },
+    desc: `공 속도 +${CFG.riskSpeedStep}\n획득 점수 +${pct(CFG.riskBonus)}%` },
   { id: 'specialUp',  icon: 'special', name: '특수 블록 유도', cost: 1, type: 'normal',
-    desc: '스테이지마다 특수 블록 +1개 (최대 3단계, 살 때마다 비용 +2)' },
+    desc: '스테이지마다 특수 블록 +1개\n최대 3단계 · 살 때마다 비용 +2' },
   { id: 'laserUp',    icon: 'laser',  name: '레이저 냉각',   cost: 2, type: 'normal',
-    desc: `함선 레이저 주기 -${CFG.laserStep}초` },
+    desc: `함선 레이저 주기 −${CFG.laserStep}초` },
   { id: 'ballUp',     icon: 'multi',  name: '플라즈마 분열', cost: 4, type: 'major',
-    desc: '발사하는 공의 개수 +1' },
+    desc: '발사하는 공 +1개' },
   { id: 'powerUp',    icon: 'power',  name: '코어 증폭',     cost: 5, type: 'major',
-    desc: '공 파워 +1 (공·레이저 피해 증가)' },
+    desc: '공 파워 +1\n공·레이저 피해 증가' },
   { id: 'pierceUp',   icon: 'pierce', name: '관통탄',        cost: 4, type: 'major',
-    desc: '패들에 닿을 때마다 블록을 튕기지 않고 뚫고 지나감 (1단계 1개, 2단계 2개)' },
+    desc: '패들에 닿을 때마다 블록 관통\n1단계 1개 · 2단계 2개' },
 ];
 
 /* ---------- 유틸 ---------- */
@@ -2052,7 +2052,7 @@ function renderLab() {
     const d = Math.round(v - b);
     if (d === 0) return ['기본값', ''];
     const good = invert ? d < 0 : d > 0;
-    return [`기본 ${Math.round(b)} ${d > 0 ? '+' : ''}${d}`, good ? 'good' : 'bad'];
+    return [`기본 ${Math.round(b)} 대비 ${d > 0 ? '+' : '−'}${Math.abs(d)}`, good ? 'good' : 'bad'];
   };
   const [pwTxt, pwCls] = diff(pw, pwBase, false);
   const [spTxt, spCls] = diff(sp, spBase, true);
@@ -2066,7 +2066,13 @@ function renderLab() {
     <div class="stat"><div class="k">점수 배율</div><div class="v ${mult > 1 ? 'gold' : ''}">x${mult.toFixed(2)}</div><div class="d ${mult > 1 ? 'gold' : ''}">${mult > 1 ? '위험 보너스 적용 중' : '위험 업그레이드 시 상승'}</div></div>
   `;
   document.getElementById('labForecast').innerHTML =
-    `<span>스테이지 ${next} 예보</span> 기본 바 길이 ${Math.round(stageBasePaddle(next))} · 기본 공 속도 ${Math.round(stageBaseSpeed(next))} · 최대 장갑 등급 <b>${stageMaxHp(next)}</b> · 함선 레이저 ${laserInterval(u).toFixed(1)}초마다 피해 ${u.power + CFG.laserBonus}`;
+    `<span class="fc-title">스테이지 ${next} 예보</span>` +
+    [
+      ['기본 바 길이', Math.round(stageBasePaddle(next))],
+      ['기본 공 속도', Math.round(stageBaseSpeed(next))],
+      ['최대 장갑', `<b>${stageMaxHp(next)}</b>등급`],
+      ['함선 레이저', `${laserInterval(u).toFixed(1)}초마다 피해 ${u.power + CFG.laserBonus}`],
+    ].map(([k, v]) => `<span class="fc-item">${k} <em>${v}</em></span>`).join('');
 
   const cards = document.getElementById('labCards');
   cards.innerHTML = UPGRADES.map((up) => {
@@ -2077,7 +2083,7 @@ function renderLab() {
     const tag = up.type === 'risk' ? '<span class="tag">RISK</span>' : up.type === 'major' ? '<span class="tag">CORE</span>' : '';
     return `
       <div class="card ${up.type} ${!ok && /필요/.test(why) ? 'locked' : ''}">
-        <div class="top"><span class="badge">${svg(up.icon)}</span><div><div class="name">${up.name}${tag}</div><div class="desc">${up.desc}</div></div></div>
+        <div class="top"><span class="badge">${svg(up.icon)}</span><div><div class="name">${up.name}${tag}</div><div class="desc">${up.desc.split('\n').map((t, i) => `<span class="${i ? 'd2' : 'd1'}">${t}</span>`).join('')}</div></div></div>
         <div class="lvrow">${track}<span class="lv">${lvTxt}</span></div>
         <button class="btn buy" data-id="${up.id}" ${ok && afford ? '' : 'disabled'}>${svg('bolt', 'b')} ${cost}</button>
         <div class="why">${!ok ? why : !afford ? '에너지 부족' : ''}</div>
