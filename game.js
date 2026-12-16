@@ -34,7 +34,8 @@ const CFG = {
   speedLvMin: -5,  speedLvMax: 5,
   maxBalls: 5,
   maxPower: 8,
-  maxSpecial: 8,         // 특수 블록 업그레이드 최대 단계 (단계당 섹터마다 1개)
+  maxSpecial: 3,         // 특수 블록 업그레이드 최대 단계 (단계당 섹터마다 1개)
+  specialCostStep: 2,    // 특수 블록 유도 비용: 1 → 3 → 5
   maxLaserLv: 5,
 
   // 관통 / 폭발 업그레이드
@@ -50,10 +51,11 @@ const CFG = {
   // 특수 블록
   bombDmgBonus: 3,       // 폭발 블록 피해 = 공 파워 + 3
   splitBalls: 5,         // 분열 블록: 공 +5개
-  pierceTime: 8,         // 관통 블록 지속 (초)
-  laserBlockShots: 5,    // 레이저 블록: 무작위 블록 5개 파괴
+  pierceTime: 10,        // 관통 블록 지속 (초)
+  laserBlockShots: 10,   // 레이저 블록: 무작위 블록 10개 파괴
   lightTime: 6,          // 광속 블록 지속 (초)
-  lightSpeedMul: 1.8,    // 광속 블록: 공 속도 배수 (한계 무시)
+  lightSpeedMul: 3,      // 광속 블록: 공 속도 배수 (한계 무시)
+  lightPaddleRatio: 0.55, // 광속 블록: 함선 길이 = 화면 가로 × 0.55
   scoreBoost: 1.5,       // 점수 블록: 이번 섹터 점수 배수
   maxBallsOnField: 40,
 
@@ -62,10 +64,10 @@ const CFG = {
   absSpeedMin: 200, absSpeedMax: 950,
 
   // 블록
-  cols: 10,
-  blockH: 20,
-  blockGap: 5,
-  blockTop: 60,
+  cols: 12,              // 맵은 가로 10칸으로 설계, 4섹터부터 양옆 1칸씩 넓혀 12칸
+  blockH: 22,
+  blockGap: 3,
+  blockTop: 58,
   maxRows: 8,            // 블록 최대 줄 수 → 패들과 최소 약 300px 간격 유지
   sideMargin: 28,
   maxBlockHp: 7,
@@ -83,7 +85,7 @@ const UPGRADES = [
   { id: 'speedUp',    icon: 'fast',   name: '오버드라이브',  cost: 1, type: 'risk',
     desc: `공 속도 +${pct(CFG.riskSpeedPct)}%, 획득 점수 +${pct(CFG.riskBonus)}%` },
   { id: 'specialUp',  icon: 'special', name: '특수 블록 유도', cost: 1, type: 'normal',
-    desc: '섹터마다 특수 블록 +1개 (무작위 위치·종류)' },
+    desc: '섹터마다 특수 블록 +1개 (최대 3단계, 살 때마다 비용 +2)' },
   { id: 'laserUp',    icon: 'laser',  name: '레이저 냉각',   cost: 2, type: 'normal',
     desc: `함선 레이저 주기 -${CFG.laserStep}초` },
   { id: 'ballUp',     icon: 'multi',  name: '플라즈마 분열', cost: 4, type: 'major',
@@ -233,9 +235,9 @@ function stageToughChance(stage) {
   if (stage <= 3) return [0, 0, 0.08, 0.14][stage];
   return Math.min(0.65, 0.18 + stage * 0.04);
 }
-// 중후반 밀도: 맵의 빈칸 중 이 비율만큼 블록을 추가로 채움 (6섹터부터 조금씩, 최대 50%)
+// 중후반 밀도: 맵의 빈칸 중 이 비율만큼 블록을 추가로 채움 (4섹터부터 조금씩, 최대 55%)
 function stageFill(stage) {
-  return stage < 6 ? 0 : Math.min(0.5, (stage - 5) * 0.07);
+  return stage < 4 ? 0 : Math.min(0.55, (stage - 3) * 0.07);
 }
 function stageMaxHp(stage) {
   return Math.min(CFG.maxBlockHp, 1 + Math.floor(stage / 2));
@@ -506,7 +508,9 @@ function buildStage(stage) {
 
   const blocks = [];
   for (let r = 0; r < rows; r++) {
-    const line = picked.mirror ? [...picked.map[r]].reverse().join('') : picked.map[r];
+    let line = picked.mirror ? [...picked.map[r]].reverse().join('') : picked.map[r];
+    // 1~3섹터: 가운데 10칸만 사용 (블록 수 그대로) / 4섹터부터: 양 끝 칸을 한 칸씩 복제해 12칸
+    line = stage <= 3 ? `.${line}.` : `${line[0]}${line}${line[9]}`;
     for (let c = 0; c < CFG.cols; c++) {
       let ch = line[c];
       if (ch === '.' && Math.random() < fill) ch = '#';
@@ -760,7 +764,15 @@ function update(dt) {
 
 function updateEffects(dt) {
   const fx = game.fx;
-  if (fx.pierceT > 0) fx.pierceT = Math.max(0, fx.pierceT - dt);
+  if (fx.pierceT > 0) {
+    fx.pierceT = Math.max(0, fx.pierceT - dt);
+    for (const b of game.balls) {
+      if (Math.random() < 0.8) {
+        game.particles.push({ x: b.x + rand(-4, 4), y: b.y + rand(-4, 4), vx: -b.vx * 0.08 + rand(-30, 30), vy: -b.vy * 0.08 + rand(-30, 30),
+          t: rand(0.25, 0.5), max: 0.5, color: Math.random() < 0.5 ? '#7fe9ff' : '#c08bff', s: rand(1.5, 3) });
+      }
+    }
+  }
   if (fx.lightT > 0) {
     fx.lightT = Math.max(0, fx.lightT - dt);
     if (fx.lightT === 0) for (const b of game.balls) normalizeVelocity(b);  // 원래 속도로
@@ -775,8 +787,8 @@ function updateEffects(dt) {
 
 function updatePaddle(dt) {
   const p = game.paddle;
-  // 광속 블록: 화면 가로의 절반까지 확장 (한계 무시)
-  const targetW = game.fx.lightT > 0 ? W / 2 : p.baseW || p.w;
+  // 광속 블록: 화면 가로의 55%까지 확장 (한계 무시)
+  const targetW = game.fx.lightT > 0 ? W * CFG.lightPaddleRatio : p.baseW || p.w;
   p.w += (targetW - p.w) * Math.min(1, dt * 8);
   const kb = (keys.ArrowLeft || keys.KeyA ? -1 : 0) + (keys.ArrowRight || keys.KeyD ? 1 : 0);
   if (kb !== 0) {
@@ -864,7 +876,8 @@ function stepBall(b, dt) {
       if (b.inside.has(bl)) continue;
       b.inside.add(bl);
       if (!passAll) b.pierce--;
-      game.rings.push({ x: b.x, y: b.y, r: 4, max: 24, t: 0.22, color: '#9fd8ff' });
+      game.rings.push({ x: b.x, y: b.y, r: 4, max: passAll ? 34 : 24, t: 0.25, color: passAll ? '#c08bff' : '#9fd8ff', wide: passAll });
+      if (passAll) spawnShards(b.x, b.y, '#9fd8ff', 3);
       ballHit(b, bl, true);
       continue;
     }
@@ -903,8 +916,10 @@ function damageBlock(bl, dmg, src) {
   if (src !== 'splash') game.rings.push({ x: cx, y: cy, r: 4, max: bl.hp <= 0 ? 34 : 20, t: 0.28, color: col });
   if (bl.hp <= 0) {
     bl.alive = false;
-    const pts = Math.round(blockScore(bl) * scoreMult());
-    game.score += pts;
+    const gain = blockScore(bl) * scoreMult();
+    game.scoreF = (game.scoreF || 0) + gain;
+    game.score = Math.floor(game.scoreF);
+    const pts = Math.round(gain);
     spawnShards(cx, cy, col, 10);
     spawnSparks(cx, cy, '#ffffff', 6, 240);
     spawnSparks(cx, cy, col, 10, 200);
@@ -1359,11 +1374,63 @@ function drawPaddle() {
 
 // 크롬 에너지 구체 + 혜성 꼬리
 //  관통 블록 효과 중: 하늘색 / 광속: 노란 꼬리 / 관통탄 충전: 공 둘레 링 / 폭발탄: 주황 코어
+// 관통 블록 효과 중: 보라·시안 위상 혜성 (잔상, 회전하는 에너지 고리, 방전)
+function drawPhaseBall(b) {
+  const t = game.t;
+  const ending = game.fx.pierceT < 2 && Math.sin(t * 30) > 0;   // 끝나기 2초 전 깜빡임
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  // 꼬리: 시안 → 보라 그라데이션 리본
+  const tl = b.trail.length;
+  ctx.lineCap = 'round';
+  for (let i = 1; i < tl; i++) {
+    const a = i / tl;
+    ctx.strokeStyle = `rgba(${Math.round(170 - 60 * a)},${Math.round(90 + 150 * a)},255,${a * 0.55})`;
+    ctx.lineWidth = b.r * 2.6 * a;
+    ctx.beginPath(); ctx.moveTo(b.trail[i - 1].x, b.trail[i - 1].y); ctx.lineTo(b.trail[i].x, b.trail[i].y); ctx.stroke();
+  }
+  // 잔상
+  for (let i = 0; i < tl; i += 4) {
+    const a = (i + 1) / tl;
+    ctx.globalAlpha = a * 0.35;
+    ctx.strokeStyle = '#c08bff'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(b.trail[i].x, b.trail[i].y, b.r * (0.8 + a * 0.4), 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = ending ? 0.5 : 1;
+  // 큰 블룸
+  const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r * 4.2);
+  g.addColorStop(0, 'rgba(220,240,255,0.9)'); g.addColorStop(0.3, 'rgba(120,170,255,0.45)'); g.addColorStop(1, 'rgba(150,80,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 4.2, 0, Math.PI * 2); ctx.fill();
+  // 원자처럼 도는 에너지 고리 2개
+  ctx.lineWidth = 1.6;
+  for (let k = 0; k < 2; k++) {
+    ctx.strokeStyle = k ? '#c08bff' : '#7fe9ff';
+    ctx.beginPath();
+    ctx.ellipse(b.x, b.y, b.r * 2.1, b.r * 0.75, t * (k ? -4 : 5) + k * 1.2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // 방전
+  if (Math.random() < 0.7) {
+    ctx.strokeStyle = 'rgba(230,220,255,0.9)'; ctx.lineWidth = 1;
+    const a = Math.random() * Math.PI * 2;
+    let x = b.x + Math.cos(a) * b.r, y = b.y + Math.sin(a) * b.r;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    for (let s2 = 0; s2 < 3; s2++) { x += Math.cos(a) * 6 + rand(-4, 4); y += Math.sin(a) * 6 + rand(-4, 4); ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  ctx.restore();
+  // 백열 코어
+  const og = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+  og.addColorStop(0, '#ffffff'); og.addColorStop(0.55, '#dff4ff'); og.addColorStop(1, '#8a6bff');
+  ctx.fillStyle = og; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+}
+
 function drawBalls() {
   const passAll = game.fx.pierceT > 0, light = game.fx.lightT > 0;
   const trailRGB = light ? '255,240,120' : passAll ? '170,225,255' : '90,215,255';
   const glow = light ? '#fff36b' : passAll ? '#bfe6ff' : '#50d2ff';
   for (const b of game.balls) {
+    if (passAll) { drawPhaseBall(b); continue; }
     const tl = b.trail.length;
     ctx.lineCap = 'round';
     ctx.globalCompositeOperation = 'lighter';
@@ -1512,14 +1579,6 @@ function drawHUD() {
   ctx.fillStyle = '#f2f5ff';
   const sc = game.score.toLocaleString();
   ctx.fillText(sc, W / 2, 34);
-  const sm = scoreMult();
-  if (sm > 1) {
-    const sw = ctx.measureText(sc).width;
-    ctx.font = `700 11px ${FONT_D}`;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#ff9ab0';
-    ctx.fillText(`x${sm.toFixed(2)}`, W / 2 + sw / 2 + 8, 33);
-  }
   drawEffectChips();
 
   // 오른쪽: 에너지 + 목숨 (맨 오른쪽 80px은 버튼 자리)
@@ -1608,6 +1667,12 @@ function hideOverlays() { showOverlay(null); }
 
 /* ---------- 연구실 ---------- */
 let labHistory = [];
+
+// 업그레이드 현재 비용 (특수 블록 유도는 살 때마다 +2)
+function costOf(up) {
+  if (up.id === 'specialUp') return up.cost + CFG.specialCostStep * game.up.special;
+  return up.cost;
+}
 
 function canBuy(id) {
   const u = game.up;
@@ -1720,16 +1785,17 @@ function buy(id) {
   const up = UPGRADES.find((x) => x.id === id);
   const [ok] = canBuy(id);
   if (!ok) { Sfx.play('deny'); return; }
-  if (game.energy < up.cost) {
+  const cost = costOf(up);
+  if (game.energy < cost) {
     const el = document.querySelector('.energy');
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
     Sfx.play('deny');
     return;
   }
   labHistory.push({ up: { ...game.up }, energy: game.energy });
-  game.energy -= up.cost;
+  game.energy -= cost;
   applyUpgrade(id);
-  Sfx.play(up.cost >= 5 ? 'buyBig' : 'buy');
+  Sfx.play(cost >= 5 ? 'buyBig' : 'buy');
   renderLab();
 }
 
@@ -1782,14 +1848,15 @@ function renderLab() {
   const cards = document.getElementById('labCards');
   cards.innerHTML = UPGRADES.map((up) => {
     const [ok, why] = canBuy(up.id);
-    const afford = game.energy >= up.cost;
+    const cost = costOf(up);
+    const afford = game.energy >= cost;
     const [lvTxt, track] = levelInfo(up.id);
     const tag = up.type === 'risk' ? '<span class="tag">RISK</span>' : up.type === 'major' ? '<span class="tag">CORE</span>' : '';
     return `
       <div class="card ${up.type} ${!ok && /필요/.test(why) ? 'locked' : ''}">
         <div class="top"><span class="badge">${svg(up.icon)}</span><div><div class="name">${up.name}${tag}</div><div class="desc">${up.desc}</div></div></div>
         <div class="lvrow">${track}<span class="lv">${lvTxt}</span></div>
-        <button class="btn buy" data-id="${up.id}" ${ok && afford ? '' : 'disabled'}>${svg('bolt', 'b')} ${up.cost}</button>
+        <button class="btn buy" data-id="${up.id}" ${ok && afford ? '' : 'disabled'}>${svg('bolt', 'b')} ${cost}</button>
         <div class="why">${!ok ? why : !afford ? '에너지 부족' : ''}</div>
       </div>`;
   }).join('');
@@ -1803,7 +1870,7 @@ document.getElementById('labCards').addEventListener('click', (e) => {
 /* ---------- 버튼 ---------- */
 function newGame() {
   game.stage = 1;
-  game.score = 0;
+  game.score = 0; game.scoreF = 0;
   game.lives = CFG.startLives;
   game.energy = 0;
   game.up = newUpgrades();
@@ -1872,7 +1939,7 @@ const Admin = (() => {
     mark();
     game.stage = clamp(Math.round(n) || 1, 1, 99);
     if (game.mode === 'title' || game.mode === 'over') {
-      game.score = 0;
+      game.score = 0; game.scoreF = 0;
       game.lives = CFG.startLives;
     }
     game.paddle.x = W / 2;
