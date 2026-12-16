@@ -1763,11 +1763,20 @@ const Admin = (() => {
   const local = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local) {
     setAllowed(true);
-  } else if (window.claude && typeof window.claude.use === 'function') {
-    window.claude.use('user')
-      .then((u) => (u ? u.isOwner() : false))
-      .then((own) => setAllowed(!!own))
-      .catch(() => setAllowed(false));
+  } else {
+    // claude.ai 연결은 페이지 스크립트보다 늦게 붙을 수 있어서, 붙을 때까지 잠시 기다렸다가 소유자인지 확인
+    let tries = 0;
+    const check = () => {
+      if (window.claude && typeof window.claude.use === 'function') {
+        window.claude.use('user')
+          .then((u) => (u ? u.isOwner() : false))
+          .then((own) => setAllowed(!!own))
+          .catch(() => setAllowed(false));
+      } else if (tries++ < 40) {
+        setTimeout(check, 250);
+      }
+    };
+    check();
   }
   return { toggle, open, close };
 })();
