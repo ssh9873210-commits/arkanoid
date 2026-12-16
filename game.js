@@ -1986,7 +1986,28 @@ function drawMessages() {
 const overlays = ['title', 'lab', 'pause', 'over'];
 function showOverlay(id) {
   overlays.forEach((o) => document.getElementById(o).classList.toggle('show', o === id));
+  fitPanels();
 }
+
+// 화면이 낮은 기기(태블릿 세로, 오락실 창 등)에서 패널이 잘리지 않도록, 넘치면 패널 전체를 비율대로 줄임
+function fitPanels() {
+  const wrap = document.getElementById('wrap');
+  const availH = wrap.clientHeight * 0.96, availW = wrap.clientWidth * 0.96;
+  for (const o of overlays) {
+    const ov = document.getElementById(o);
+    if (!ov.classList.contains('show')) continue;
+    const panel = ov.querySelector('.panel');
+    panel.style.zoom = '';
+    panel.style.maxHeight = 'none';
+    const h = panel.scrollHeight, w = panel.offsetWidth;
+    const z = Math.max(0.55, Math.min(1, availH / h, availW / w));
+    panel.style.zoom = z < 0.995 ? String(z) : '';
+    // 최소 비율로도 넘치면 패널 안에서 스크롤
+    panel.style.maxHeight = h * z > availH ? `${Math.floor(availH / z)}px` : '';
+  }
+}
+window.addEventListener('resize', () => fitPanels());
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitPanels());
 function hideOverlays() { showOverlay(null); }
 
 /* ---------- 연구실 ---------- */
@@ -2135,6 +2156,7 @@ function openLab() {
 }
 
 function renderLab() {
+  requestAnimationFrame(fitPanels);
   const next = game.stage + 1;
   const u = game.up;
   const base = { paddle: 0, speed: 0 };

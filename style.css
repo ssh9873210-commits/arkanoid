@@ -20,6 +20,7 @@
 
 html, body {
   height: 100%;
+  height: 100dvh;
   background: #02020a;
   color: var(--ink);
   font-family: var(--body);
@@ -32,6 +33,9 @@ body { display: flex; align-items: center; justify-content: center; }
 #wrap {
   position: relative;
   width: min(100vw, calc(100vh * 4 / 3));
+  /* 태블릿·휴대폰: 주소창에 가려지는 부분을 빼고 실제 보이는 높이에 맞춤 */
+  width: min(100vw, calc(100dvh * 4 / 3));
+  max-height: 100dvh;
   aspect-ratio: 4 / 3;
   container-type: inline-size;
   box-shadow: 0 0 80px rgba(56, 120, 255, 0.18);
