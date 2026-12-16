@@ -2353,7 +2353,13 @@ const Ranking = (() => {
   return { load, prepareForm, fetchTop, host };
 })();
 
-/* ---------- 관리자 모드 ( ` 키 또는 오른쪽 위 렌치 버튼) ---------- */
+/* ---------- 관리자 모드 (호스트 주소로 열었을 때만: ` 키 또는 오른쪽 위 렌치 버튼) ---------- */
+const HOST_MODE = (() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    return q.has('host') || location.hash.replace('#', '').toLowerCase() === 'host';
+  } catch { return false; }
+})();
 const Admin = (() => {
   const el = document.getElementById('admin');
   const UP_ROWS = [
@@ -2401,6 +2407,7 @@ const Admin = (() => {
         <button data-a="rkLock">잠금</button>
       </div>`;
   }
+  const LOCK_MSG = 'PIN을 여러 번 틀려 10분 동안 잠겼어요. 잠시 후 다시 시도해 주세요.';
   function setRankMsg(text, bad = false) { rk.msg = text; rk.bad = bad; }
   async function rankReload() {
     rk.rows = null; renderRank();
@@ -2426,20 +2433,23 @@ const Admin = (() => {
         const pin = (document.getElementById('adPin')?.value || '').trim();
         rk.pin = pin;
         setRankMsg('확인 중…'); renderRank();
-        if (await Ranking.host.check(pin)) {
+        const st = await Ranking.host.check(pin);
+        if (st === 1) {
           rk.unlocked = true; setRankMsg(''); reload = true;
           try { sessionStorage.setItem('cosmicHostPin', pin); } catch {}
-        } else setRankMsg('PIN이 맞지 않아요.', true);
+        } else setRankMsg(st === 2 ? LOCK_MSG : 'PIN이 맞지 않아요. (5번 틀리면 10분 잠김)', true);
       } else if (a === 'rkDel') {
-        await Ranking.host.remove(rk.pin, Number(k));
+        const n = await Ranking.host.remove(rk.pin, Number(k));
+        if (n < 0) throw { pin: n };
         setRankMsg('기록을 삭제했어요.'); reload = true;
       } else if (a === 'rkClear') {
         const n = await Ranking.host.clear(rk.pin);
+        if (n < 0) throw { pin: n };
         setRankMsg(`기록 ${n}개를 모두 삭제했어요.`); reload = true;
       }
     } catch (e) {
-      const pinBad = e && (e.status === 401 || e.status === 403);
-      setRankMsg(pinBad ? 'PIN이 맞지 않아요. 다시 잠금 해제해 주세요.' : '서버에 연결할 수 없어요.', true);
+      const pinBad = e && e.pin < 0;
+      setRankMsg(!pinBad ? '서버에 연결할 수 없어요.' : e.pin === -2 ? LOCK_MSG : 'PIN이 맞지 않아요. 다시 잠금 해제해 주세요.', true);
       if (pinBad) { rk.unlocked = false; try { sessionStorage.removeItem('cosmicHostPin'); } catch {} }
     } finally {
       rk.busy = false;
@@ -2641,25 +2651,9 @@ const Admin = (() => {
     document.getElementById('keyAdmin').hidden = !v;
     if (!v && game.adminOpen) close();
   }
-  setAllowed(false);
-  const local = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  if (local) {
-    setAllowed(true);
-  } else {
-    // claude.ai 연결은 페이지 스크립트보다 늦게 붙을 수 있어서, 붙을 때까지 잠시 기다렸다가 소유자인지 확인
-    let tries = 0;
-    const check = () => {
-      if (window.claude && typeof window.claude.use === 'function') {
-        window.claude.use('user')
-          .then((u) => (u ? u.isOwner() : false))
-          .then((own) => setAllowed(!!own))
-          .catch(() => setAllowed(false));
-      } else if (tries++ < 40) {
-        setTimeout(check, 250);
-      }
-    };
-    check();
-  }
+  // 관리자 모드는 주소에 host 를 붙여 연 경우에만 사용 가능 (예: index.html?host 또는 주소 끝에 #host)
+  // 일반 접속에서는 버튼·단축키가 모두 사라짐. 랭킹 삭제는 이와 별개로 서버에서 PIN을 확인함
+  setAllowed(HOST_MODE);
   return { toggle, open, close };
 })();
 document.getElementById('btnAdmin').addEventListener('click', (e) => { Admin.toggle(); e.currentTarget.blur(); });
@@ -2675,5 +2669,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-// 디버그용 (콘솔에서 game 확인 가능)
-window.__game = game;
+// 디버그용 (호스트 주소로 열었을 때만 콘솔에서 game 확인 가능)
+if (HOST_MODE) window.__game = game;

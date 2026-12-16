@@ -104,16 +104,18 @@
   RLS로 누구나 읽기·등록만 가능하고 수정·삭제는 막혀 있습니다. 페이지에는 공개용(publishable) 키만 들어 있습니다.
 - 호스트 삭제: 관리자 모드의 "랭킹 관리"에서 호스트 PIN으로 잠금을 해제하면 기록을 하나씩 또는 전체 삭제할 수 있습니다.
   삭제는 서버 함수(`cosmic_host_delete`, `cosmic_host_clear`)가 PIN을 확인한 뒤에만 실행됩니다.
-  PIN은 `public.cosmic_admin`에 해시로만 저장되고 외부에서 읽을 수 없습니다. 틀린 PIN은 1초 지연됩니다.
-  PIN 변경 (Supabase SQL 편집기): `update public.cosmic_admin set pin_hash = extensions.crypt('새PIN', extensions.gen_salt('bf'));`
+  PIN은 `public.cosmic_admin`에 해시로만 저장되고 외부에서 읽을 수 없습니다. 틀린 PIN은 1초 지연되고, 5번 틀리면 10분 동안 잠깁니다.
+  PIN 변경 (Supabase SQL 편집기): `update public.cosmic_admin set pin_hash = extensions.crypt('새PIN', extensions.gen_salt('bf')), fail_count = 0, locked_until = null;`
 - claude.ai 아티팩트 미리보기는 외부 서버 접속을 막기 때문에 그 안에서는 랭킹이 "연결할 수 없어요"로 표시됩니다.
   GitHub Pages 같은 일반 웹 호스팅이나 로컬에서 `index.html`을 열면 동작합니다.
 
 ## 관리자 모드
-` 키나 오른쪽 위 렌치 버튼으로 엽니다. **호스트만** 쓸 수 있습니다: claude.ai 아티팩트에서는 소유자에게만 보이고, 로컬 파일이나 localhost로 열면 항상 보입니다. 열려 있는 동안 게임이 멈춥니다.
+주소에 `host`를 붙여 열었을 때만 나타납니다 (예: `index.html?host`, 또는 주소 끝에 `#host`). 일반 주소로 열면 버튼과 단축키가 모두 사라집니다.
+호스트 주소로 열면 ` 키나 오른쪽 위 렌치 버튼으로 엽니다. 열려 있는 동안 게임이 멈춥니다.
 - 스테이지 이동, 즉시 클리어, 연구실 열기, 에너지/목숨 추가, 무적
 - 업그레이드 단계를 비용 없이 바로 조정
-- 현재 적용값과 스테이지 1~20 기본값 표 (행을 누르면 그 스테이지로 이동)
+- 랭킹 관리 (호스트 PIN 필요): 기록 개별 삭제·전체 삭제
+- 현재 적용값과 스테이지 1~30 기본값 표 (행을 누르면 그 스테이지로 이동)
 - 관리자 기능을 쓴 판은 최고 점수에 기록되지 않습니다.
 
 ## 밸런스 조정
