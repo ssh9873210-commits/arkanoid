@@ -16,7 +16,7 @@ const CFG = {
   // 스테이지 진행에 따른 기본값 변화 (한계값 포함)
   baseSpeed: 340,        // 1스테이지 공 속도 (px/s)
   speedPerStage: 12,     // 스테이지당 증가량
-  maxStageSpeed: 560,    // 스테이지 진행으로 도달하는 최대 속도
+  maxStageSpeed: 720,    // 스테이지 진행으로 도달하는 최대 속도
   basePaddle: 150,       // 1스테이지 바 길이 (px)
   paddlePerStage: 6,     // 스테이지당 감소량
   minStagePaddle: 72,    // 스테이지 진행으로 도달하는 최소 길이
@@ -34,13 +34,14 @@ const CFG = {
 
   // 최종 적용값의 절대 한계
   absPaddleMin: 40, absPaddleMax: 240,
-  absSpeedMin: 220, absSpeedMax: 760,
+  absSpeedMin: 220, absSpeedMax: 950,
 
   // 블록
   cols: 10,
-  blockH: 22,
+  blockH: 20,
   blockGap: 5,
-  blockTop: 70,
+  blockTop: 60,
+  maxRows: 8,            // 블록 최대 줄 수 → 패들과 최소 약 300px 간격 유지
   sideMargin: 26,
   maxBlockHp: 7,
 };
@@ -55,10 +56,10 @@ const UPGRADES = [
     desc: `바 길이 -${CFG.paddleStep}, 획득 점수 +${Math.round(CFG.riskBonus * 100)}%` },
   { id: 'speedUp',    icon: 'fast', name: '오버드라이브',     cost: 1, type: 'risk',
     desc: `공 속도 +${Math.round(CFG.speedStepPct * 100)}%, 획득 점수 +${Math.round(CFG.riskBonus * 100)}%` },
-  { id: 'ballUp',     icon: 'multi', name: '플라즈마 분열',    cost: 5, type: 'major',
+  { id: 'ballUp',     icon: 'multi', name: '플라즈마 분열',    cost: 3, type: 'major',
     desc: '발사하는 공의 개수 +1' },
   { id: 'powerUp',    icon: 'power', name: '코어 증폭',        cost: 5, type: 'major',
-    desc: '공 파워 +1 (블록에 주는 피해 증가)' },
+    desc: '공 파워 +1 (블록 피해 증가)' },
 ];
 
 /* ---------- 유틸 ---------- */
@@ -130,6 +131,8 @@ const Sfx = (() => {
       tone('triangle', base, base * 2, 0.09, 0.3);
       noise(0.12, 0.25, 1800);
     },
+    pierce:  () => { tone('sawtooth', 1400, 500, 0.12, 0.18); noise(0.1, 0.25, 2500); },
+    shock:   () => { tone('sine', 180, 50, 0.3, 0.4); noise(0.25, 0.3, 300); },
     lose:    () => { tone('sawtooth', 440, 60, 0.6, 0.35); noise(0.4, 0.3, 400); },
     clear:   () => { [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.16, 0.22, i * 0.09)); },
     over:    () => { [392, 330, 262, 196].forEach((f, i) => tone('triangle', f, f * 0.98, 0.3, 0.3, i * 0.18)); },
@@ -172,9 +175,9 @@ function calcSpeed(stage, up) {
 function calcMult(up) {
   return 1 + CFG.riskBonus * (Math.max(0, -up.paddle) + Math.max(0, up.speed));
 }
-// 1스테이지는 3줄(30개)로 가볍게 시작, 이후 2스테이지마다 한 줄씩 증가
+// 섹터에서 쓸 수 있는 최대 줄 수: 1섹터 3줄, 이후 2섹터마다 한 줄씩 증가 (최대 CFG.maxRows)
 function stageRows(stage) {
-  return stage === 1 ? 3 : Math.min(4 + Math.floor((stage - 1) / 2), 9);
+  return stage === 1 ? 3 : Math.min(4 + Math.floor((stage - 1) / 2), CFG.maxRows);
 }
 // 블록이 장갑 블록(체력 2 이상)으로 나올 확률
 function stageToughChance(stage) {
@@ -182,6 +185,31 @@ function stageToughChance(stage) {
 }
 function stageMaxHp(stage) {
   return Math.min(CFG.maxBlockHp, 1 + Math.floor(stage / 2));
+}
+
+/* ---------- 공 파워 단계별 효과 ----------
+ *  파워 2: 불꽃 코어 (색/잔불/타격 충격파)
+ *  파워 3+: 관통 — 블록을 부수면 튕기지 않고 뚫고 지나감 (패들에 닿을 때마다 파워-2회 충전)
+ *  파워 5+: 충격파 — 블록을 부수면 주변 블록에도 피해 1
+ *  파워 6+: 백열 플라즈마 (전기 아크) */
+const POWER_STYLE = [
+  null,
+  { core: '#ffffff', glow: '#8fe9ff', trail: '140,200,255' },
+  { core: '#fff1c2', glow: '#ffae2b', trail: '255,170,60' },
+  { core: '#ffe0b8', glow: '#ff6a1f', trail: '255,110,40' },
+  { core: '#ffd6f0', glow: '#ff3fa4', trail: '255,70,160' },
+  { core: '#eadcff', glow: '#a04bff', trail: '170,90,255' },
+  { core: '#ffffff', glow: '#7b5cff', trail: '200,180,255' },
+];
+const powerStyle = (p) => POWER_STYLE[Math.min(p, POWER_STYLE.length - 1)];
+const pierceCount = (p) => Math.max(0, p - 2);
+const hasSplash = (p) => p >= 5;
+function powerPerks(p) {
+  const out = [];
+  if (p >= 2) out.push('불꽃 코어');
+  if (p >= 3) out.push(`관통 ${pierceCount(p)}회`);
+  if (hasSplash(p)) out.push('충격파');
+  return out.length ? out.join(' · ') : '기본';
 }
 
 /* ---------- 캔버스 ---------- */
@@ -320,32 +348,74 @@ function makeCracks(w, h) {
   return out;
 }
 
-const PATTERNS = [
-  (r, c, rows) => true,                                                       // 전체
-  (r, c, rows) => Math.abs(c - 4.5) <= r + 0.6,                               // 피라미드
-  (r, c, rows) => (r + c) % 2 === 0 || r === 0,                               // 체커
-  (r, c, rows) => Math.abs(c - 4.5) + Math.abs(r - (rows - 1) / 2) * 1.4 <= 5.2, // 다이아몬드
-  (r, c, rows) => c % 3 !== 2,                                                // 기둥
-  (r, c, rows) => r === 0 || r === rows - 1 || c === 0 || c === 9 || (r % 2 === 0 && c % 2 === 1), // 요새
-  (r, c, rows) => Math.abs(c - 4.5) >= r * 0.8 - 0.5,                         // V자
+/* 블록 배치 맵 (가로 10칸)
+ *  # : 일반 블록 (섹터에 따라 장갑 블록이 섞임)
+ *  @ : 핵심 블록 (그 섹터의 최대 체력에 가까운 장갑)
+ *  . : 빈칸
+ * 섹터마다 그 섹터의 최대 줄 수에 맞는 맵 중에서, 최근에 나온 맵을 피해 무작위로 고르고 좌우 반전도 섞는다. */
+const MAPS = [
+  { name: '방어선', map: ['##########', '##########', '##########'] },
+  { name: '파도', map: ['##....##..', '.##..##.##', '..####...#', '...##.....'] },
+  { name: '갈라진 벽', map: ['####..####', '####..####', '..........', '###.##.###'] },
+  { name: '미니 피라미드', map: ['....##....', '...####...', '..######..', '.###@@###.'] },
+  { name: '두 개의 섬', map: ['.###..###.', '#####.####', '#@@##.##@@', '.###..###.'] },
+  { name: '징검다리', map: ['#.#.#.#.#.', '.#.#.#.#.#', '#.#.#.#.#.', '.#.#.#.#.#'] },
+  { name: '행성과 고리', map: ['...####...', '..######..', '##########', '..##@@##..', '...####...'] },
+  { name: '위성', map: ['###.##.###', '###@##@###', '###.##.###', '....##....', '....@@....'] },
+  { name: '계단', map: ['##........', '####......', '######....', '########..', '##########'] },
+  { name: '혜성', map: ['.......###', '....######', '..#####@@#', '....######', '.......###'] },
+  { name: '바코드', map: ['##.#.###.#', '##.#.###.#', '##.#.@##.#', '##.#.###.#', '##.#.###.#'] },
+  { name: 'X 교차로', map: ['##......##', '.##....##.', '..##@@##..', '..##@@##..', '.##....##.', '##......##'] },
+  { name: '요새', map: ['##########', '#........#', '#.@@@@@@.#', '#.@@@@@@.#', '#........#', '##########'] },
+  { name: '운석 무리', map: ['##....##..', '##....##..', '...##....#', '...##...##', '##.....##.', '##........'] },
+  { name: '방패', map: ['.########.', '##########', '##@@##@@##', '.##@@@@##.', '..######..', '....##....'] },
+  { name: '로켓', map: ['....##....', '...####...', '...#@@#...', '...####...', '..######..', '.##.##.##.', '.#..##..#.'] },
+  { name: '별', map: ['....##....', '....##....', '##########', '.###@@###.', '..######..', '.###..###.', '.##....##.'] },
+  { name: '쌍둥이 탑', map: ['.##....##.', '.##....##.', '.@@....@@.', '.##....##.', '.##.##.##.', '.########.', '##########'] },
+  { name: '모래시계', map: ['##########', '.########.', '..######..', '....@@....', '..######..', '.########.', '##########'] },
+  { name: '다이아몬드', map: ['....##....', '...####...', '..##@@##..', '.##@@@@##.', '..##@@##..', '...####...', '....##....'] },
+  { name: '사다리', map: ['#........#', '##########', '#........#', '###@##@###', '#........#', '##########', '#........#'] },
+  { name: '과녁', map: ['##########', '#........#', '#.######.#', '#.#.@@.#.#', '#.######.#', '#........#', '##########'] },
+  { name: '소용돌이 은하', map: ['##########', '.........#', '.#######.#', '.#.@@..#.#', '.#.#####.#', '.#.......#', '.#########', '..........'] },
+  { name: '우주 정거장', map: ['....##....', '#..####..#', '##########', '#.#@##@#.#', '##########', '#..####..#', '....##....', '....@@....'] },
+  { name: '성운 구름', map: ['..###.....', '.#####..##', '###@###.##', '.#####.###', '..###..#@#', '......####', '..##...##.', '.####.....'] },
+  { name: '격자 감옥', map: ['##########', '#.#.##.#.#', '##########', '#.#@##@#.#', '##########', '#.#.##.#.#', '##########', '..........'] },
 ];
 
+function pickMap(stage) {
+  if (stage === 1) return { ...MAPS[0], mirror: false };
+  const maxRows = stageRows(stage);
+  const recent = game.recentMaps || [];
+  let pool = MAPS.slice(1).filter((m) => m.map.length <= maxRows && m.map.length >= maxRows - 2 && !recent.includes(m.name));
+  if (!pool.length) pool = MAPS.slice(1).filter((m) => m.map.length <= maxRows && !recent.includes(m.name));
+  if (!pool.length) pool = MAPS.slice(1).filter((m) => m.map.length <= maxRows);
+  const m = pool[Math.floor(Math.random() * pool.length)];
+  game.recentMaps = [m.name, ...recent].slice(0, 6);
+  return { ...m, mirror: Math.random() < 0.5 };
+}
+
 function buildStage(stage) {
-  const rows = stageRows(stage);
-  const pattern = stage === 1 ? PATTERNS[0] : PATTERNS[(stage - 1) % PATTERNS.length];
+  const picked = pickMap(stage);
+  game.mapName = picked.name;
   const maxHp = stageMaxHp(stage);
   const toughChance = stageToughChance(stage);
   const bw = (W - CFG.sideMargin * 2 - CFG.blockGap * (CFG.cols - 1)) / CFG.cols;
+  const rows = picked.map.length;
 
   const blocks = [];
   for (let r = 0; r < rows; r++) {
+    const line = picked.mirror ? [...picked.map[r]].reverse().join('') : picked.map[r];
     for (let c = 0; c < CFG.cols; c++) {
-      if (!pattern(r, c, rows)) continue;
+      const ch = line[c];
+      if (ch !== '#' && ch !== '@') continue;
       let hp = 1;
-      if (Math.random() < toughChance) {
+      if (ch === '@') {
+        hp = Math.max(1, maxHp - (Math.random() < 0.4 ? 1 : 0));
+      } else if (Math.random() < toughChance) {
         // 위쪽 줄일수록 단단한 블록이 나오기 쉽게
         const topBias = 1 - r / rows;
-        hp = clamp(Math.round(rand(2, maxHp) * (0.6 + 0.4 * topBias) + 0.4), 2, maxHp);
+        hp = clamp(Math.round(rand(2, maxHp) * (0.6 + 0.4 * topBias) + 0.4), 2, Math.max(2, maxHp));
+        if (maxHp < 2) hp = 1;
       }
       blocks.push({
         x: CFG.sideMargin + c * (bw + CFG.blockGap),
@@ -355,20 +425,7 @@ function buildStage(stage) {
       });
     }
   }
-  if (blocks.length < 8) return buildStageFallback(stage);
   return blocks;
-}
-function buildStageFallback(stage) {
-  // 패턴이 너무 빈약할 때 대비
-  const saved = PATTERNS[0];
-  const bw = (W - CFG.sideMargin * 2 - CFG.blockGap * (CFG.cols - 1)) / CFG.cols;
-  const out = [];
-  for (let r = 0; r < 4; r++) for (let c = 0; c < CFG.cols; c++) {
-    if (!saved(r, c, 4)) continue;
-    out.push({ x: CFG.sideMargin + c * (bw + CFG.blockGap), y: CFG.blockTop + r * (CFG.blockH + CFG.blockGap),
-      w: bw, h: CFG.blockH, hp: 1, maxHp: 1, alive: true, hitT: 0, cracks: makeCracks(bw, CFG.blockH) });
-  }
-  return out;
 }
 
 /* ---------- 스테이지 / 서브 ---------- */
@@ -379,7 +436,8 @@ function startStage() {
   game.mult = calcMult(game.up);
   game.particles = [];
   game.floaters = [];
-  game.bannerT = 2.2;
+  game.rings = [];
+  game.bannerT = 2.4;
   serve();
 }
 
@@ -388,10 +446,12 @@ function serve() {
   game.balls = [];
   const n = game.up.balls;
   for (let i = 0; i < n; i++) {
-    game.balls.push({ x: 0, y: 0, vx: 0, vy: 0, r: 7, trail: [], offset: (i - (n - 1) / 2) * 16 });
+    game.balls.push({ x: 0, y: 0, vx: 0, vy: 0, r: ballRadius(), trail: [], offset: (i - (n - 1) / 2) * 16, pierce: pierceCount(game.up.power) });
   }
   stickBalls();
 }
+
+function ballRadius() { return 7 + Math.min(game.up.power - 1, 5) * 0.55; }
 
 function stickBalls() {
   const p = game.paddle;
@@ -550,6 +610,7 @@ function stepBall(b, dt) {
     b.vy = -Math.cos(ang) * game.speed;
     b.y = p.y - b.r;
     spawnSparks(b.x, p.y, '#8fe9ff', 6, 120);
+    b.pierce = pierceCount(game.up.power);
     Sfx.play('paddle');
   }
 
@@ -561,6 +622,13 @@ function stepBall(b, dt) {
     const dx = b.x - nx, dy = b.y - ny;
     if (dx * dx + dy * dy > b.r * b.r) continue;
 
+    // 관통: 이번 타격으로 블록이 부서지고 관통 횟수가 남아 있으면 튕기지 않고 지나감
+    if (b.pierce > 0 && bl.hp <= game.up.power) {
+      b.pierce--;
+      hitBlock(bl, true);
+      game.rings.push({ x: b.x, y: b.y, r: 4, max: 26, t: 0.25, color: powerStyle(game.up.power).glow });
+      continue;
+    }
     // 충돌 축 결정 (침투량이 작은 축으로 반사)
     const cx = bl.x + bl.w / 2, cy = bl.y + bl.h / 2;
     const px = bl.w / 2 + b.r - Math.abs(b.x - cx);
@@ -579,23 +647,43 @@ function stepBall(b, dt) {
   return false;
 }
 
-function hitBlock(bl) {
-  bl.hp -= game.up.power;
+// pierced: 관통으로 부순 경우 / splash: 충격파 피해 (연쇄 없음)
+function hitBlock(bl, pierced = false, splash = false) {
+  const pw = game.up.power;
+  bl.hp -= splash ? 1 : pw;
   bl.hitT = 0.15;
   const col = HP_COLORS[Math.min(bl.maxHp, 7)][0];
+  const cx = bl.x + bl.w / 2, cy = bl.y + bl.h / 2;
+  const st = powerStyle(pw);
+  if (!splash && pw >= 2) game.rings.push({ x: cx, y: cy, r: 6, max: 18 + pw * 5, t: 0.3, color: st.glow });
   if (bl.hp <= 0) {
     bl.alive = false;
     const pts = Math.round(10 * bl.maxHp * game.mult);
     game.score += pts;
-    spawnSparks(bl.x + bl.w / 2, bl.y + bl.h / 2, col, 16, 220);
-    game.floaters.push({ x: bl.x + bl.w / 2, y: bl.y, text: `+${pts}`, t: 0.8, color: col });
-    game.shake = Math.min(6, game.shake + 1.5);
-    Sfx.play('break', bl.maxHp);
+    spawnSparks(cx, cy, col, 16, 220);
+    if (pw >= 2 && !splash) spawnSparks(cx, cy, st.glow, 6 + pw * 2, 260);
+    game.floaters.push({ x: cx, y: bl.y, text: `+${pts}`, t: 0.8, color: col });
+    game.shake = Math.min(8, game.shake + 1.2 + pw * 0.3);
+    Sfx.play(pierced ? 'pierce' : 'break', bl.maxHp);
+    if (!splash && hasSplash(pw)) shockwave(bl);
   } else {
     // 장갑에 튕기는 금속 불꽃
-    spawnSparks(bl.x + bl.w / 2, bl.y + bl.h / 2, '#fff3c4', 7, 200);
-    spawnSparks(bl.x + bl.w / 2, bl.y + bl.h / 2, col, 3, 90);
+    spawnSparks(cx, cy, '#fff3c4', 7, 200);
+    spawnSparks(cx, cy, col, 3, 90);
     Sfx.play('hit', bl.maxHp);
+  }
+}
+
+// 파워 5 이상: 부서진 블록 주변(상하좌우·대각) 블록에 피해 1
+function shockwave(src) {
+  const cx = src.x + src.w / 2, cy = src.y + src.h / 2;
+  const rx = src.w + CFG.blockGap + 2, ry = src.h + CFG.blockGap + 2;
+  game.rings.push({ x: cx, y: cy, r: 10, max: 70, t: 0.4, color: '#c59bff', wide: true });
+  Sfx.play('shock');
+  for (const bl of game.blocks) {
+    if (!bl.alive || bl === src) continue;
+    const dx = Math.abs(bl.x + bl.w / 2 - cx), dy = Math.abs(bl.y + bl.h / 2 - cy);
+    if (dx <= rx && dy <= ry) hitBlock(bl, false, true);
   }
 }
 
@@ -652,6 +740,19 @@ function updateParticles(dt) {
   for (const f of game.floaters) { f.y -= 30 * dt; f.t -= dt; }
   game.floaters = game.floaters.filter((f) => f.t > 0);
   for (const bl of game.blocks) if (bl.hitT > 0) bl.hitT -= dt;
+  for (const r of game.rings || []) { r.t -= dt; r.r += (r.max - r.r) * Math.min(1, dt * 14); }
+  if (game.rings) game.rings = game.rings.filter((r) => r.t > 0);
+  // 파워 2 이상: 날아가는 공에서 잔불이 떨어짐
+  const pw = game.up.power;
+  if (pw >= 2 && game.mode === 'play') {
+    const st = powerStyle(pw);
+    for (const b of game.balls) {
+      if (Math.random() < 0.25 + pw * 0.08) {
+        game.particles.push({ x: b.x + rand(-3, 3), y: b.y + rand(-3, 3), vx: rand(-25, 25), vy: rand(-25, 25),
+          t: rand(0.2, 0.45), max: 0.45, color: Math.random() < 0.5 ? st.glow : st.core, s: rand(1.2, 2.6) });
+      }
+    }
+  }
 }
 
 /* ---------- 그리기 ---------- */
@@ -674,6 +775,7 @@ function draw() {
   if (game.mode !== 'title') {
     drawBlocks();
     drawPaddle();
+    drawRings();
     drawBalls();
     drawParticles();
   }
@@ -821,20 +923,62 @@ function drawPaddle() {
 }
 
 function drawBalls() {
-  const powerCol = game.up.power > 1 ? '#ffb36b' : '#ffffff';
+  const pw = game.up.power;
+  const st = powerStyle(pw);
   for (const b of game.balls) {
-    // 꼬리
+    // 꼬리 (파워가 높을수록 길고 진함)
+    const tl = b.trail.length;
     b.trail.forEach((t, i) => {
-      const a = (i + 1) / b.trail.length;
-      ctx.fillStyle = `rgba(140,200,255,${a * 0.35})`;
-      ctx.beginPath(); ctx.arc(t.x, t.y, b.r * a, 0, Math.PI * 2); ctx.fill();
+      const a = (i + 1) / tl;
+      ctx.fillStyle = `rgba(${st.trail},${a * (0.3 + pw * 0.05)})`;
+      ctx.beginPath(); ctx.arc(t.x, t.y, b.r * a * (pw >= 3 ? 1.15 : 1), 0, Math.PI * 2); ctx.fill();
     });
-    ctx.shadowColor = game.up.power > 1 ? '#ff7a1a' : '#8fe9ff';
-    ctx.shadowBlur = 16 + game.up.power * 2;
-    ctx.fillStyle = powerCol;
+    // 바깥 오라
+    if (pw >= 2) {
+      const pulse = 1 + 0.15 * Math.sin(game.t * 14);
+      const g = ctx.createRadialGradient(b.x, b.y, b.r * 0.5, b.x, b.y, b.r * (2.2 + pw * 0.2) * pulse);
+      g.addColorStop(0, st.glow + 'aa'); g.addColorStop(1, st.glow + '00');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (2.2 + pw * 0.2) * pulse, 0, Math.PI * 2); ctx.fill();
+    }
+    // 관통 준비 표시: 공 둘레를 도는 링
+    if (b.pierce > 0 && game.mode === 'play') {
+      ctx.strokeStyle = st.core; ctx.lineWidth = 1.5;
+      for (let k = 0; k < b.pierce; k++) {
+        const a0 = game.t * 8 + (k * Math.PI * 2) / b.pierce;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4, a0, a0 + 0.9); ctx.stroke();
+      }
+    }
+    // 전기 아크 (파워 5+)
+    if (pw >= 5) {
+      ctx.strokeStyle = 'rgba(220,200,255,0.85)'; ctx.lineWidth = 1.2;
+      for (let k = 0; k < 3; k++) {
+        const a = Math.random() * Math.PI * 2;
+        let x = b.x + Math.cos(a) * b.r, y = b.y + Math.sin(a) * b.r;
+        ctx.beginPath(); ctx.moveTo(x, y);
+        for (let s2 = 0; s2 < 3; s2++) {
+          x += Math.cos(a) * 5 + rand(-4, 4); y += Math.sin(a) * 5 + rand(-4, 4);
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.shadowColor = st.glow;
+    ctx.shadowBlur = 14 + pw * 3;
+    ctx.fillStyle = st.core;
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
     ctx.shadowBlur = 0;
   }
+}
+
+function drawRings() {
+  for (const r of game.rings || []) {
+    ctx.globalAlpha = clamp(r.t * 3, 0, 1);
+    ctx.strokeStyle = r.color;
+    ctx.lineWidth = r.wide ? 3 : 2;
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
 }
 
 function drawParticles() {
@@ -950,6 +1094,11 @@ function drawMessages() {
     ctx.shadowColor = '#3cc8ff'; ctx.shadowBlur = 20;
     ctx.fillText(`SECTOR ${game.stage}`, W / 2, H * 0.55 + 4);
     ctx.shadowBlur = 0;
+    if (game.mapName) {
+      ctx.font = `500 15px ${FONT_K}`;
+      ctx.fillStyle = 'rgba(220,228,255,0.85)';
+      ctx.fillText(game.mapName, W / 2, H * 0.55 + 42);
+    }
     ctx.globalAlpha = 1;
   }
   if (game.mode === 'serve') {
@@ -1050,6 +1199,12 @@ function pips(n, max) {
   for (let i = 1; i <= max; i++) out += `<i class="${i <= n ? 'on core' : ''}"></i>`;
   return `<div class="track pips">${out}</div>`;
 }
+function powerNote() {
+  const p = game.up.power;
+  if (p >= CFG.maxPower) return `<div class="perk">현재 <b>${powerPerks(p)}</b></div>`;
+  return `<div class="perk">현재 <b>${powerPerks(p)}</b><br>다음 <b class="next">${powerPerks(p + 1)}</b></div>`;
+}
+
 function levelInfo(id) {
   const u = game.up;
   const sgn = (v) => (v > 0 ? `+${v}` : `${v}`);
@@ -1133,7 +1288,7 @@ function renderLab() {
     const tag = up.type === 'risk' ? '<span class="tag">RISK</span>' : up.type === 'major' ? '<span class="tag">CORE</span>' : '';
     return `
       <div class="card ${up.type}">
-        <div class="top"><span class="badge">${svg(up.icon)}</span><div><div class="name">${up.name}${tag}</div><div class="desc">${up.desc}</div></div></div>
+        <div class="top"><span class="badge">${svg(up.icon)}</span><div><div class="name">${up.name}${tag}</div><div class="desc">${up.desc}</div>${up.id === 'powerUp' ? powerNote() : ''}</div></div>
         <div class="lvrow">${track}<span class="lv">${lvTxt}</span></div>
         <button class="btn buy" data-id="${up.id}" ${ok && afford ? '' : 'disabled'}>${svg('bolt', 'b')} ${up.cost}</button>
         <div class="why">${!ok ? why : !afford ? '에너지 부족' : ''}</div>
@@ -1283,7 +1438,7 @@ const Admin = (() => {
         <h4>섹터별 기본값 (행을 누르면 이동)</h4>
         <div class="scroll">
           <table>
-            <thead><tr><th>섹터</th><th>공 속도</th><th>바 길이</th><th>최대 체력</th><th>줄</th><th>장갑 확률</th></tr></thead>
+            <thead><tr><th>섹터</th><th>공 속도</th><th>바 길이</th><th>최대 체력</th><th>최대 줄</th><th>장갑 확률</th></tr></thead>
             <tbody>${rows.join('')}</tbody>
           </table>
         </div>
@@ -1351,7 +1506,28 @@ const Admin = (() => {
     last = performance.now();
     for (const k in keys) keys[k] = false;
   }
-  function toggle() { game.adminOpen ? close() : open(); }
+  function toggle() { if (!allowed) return; game.adminOpen ? close() : open(); }
+
+  // 호스트만 사용 가능:
+  //  - claude.ai 아티팩트로 열면 아티팩트 소유자일 때만
+  //  - 로컬 파일 / localhost 로 열면 (개발 중) 항상 허용
+  let allowed = false;
+  function setAllowed(v) {
+    allowed = v;
+    document.getElementById('btnAdmin').hidden = !v;
+    document.getElementById('keyAdmin').hidden = !v;
+    if (!v && game.adminOpen) close();
+  }
+  setAllowed(false);
+  const local = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (local) {
+    setAllowed(true);
+  } else if (window.claude && typeof window.claude.use === 'function') {
+    window.claude.use('user')
+      .then((u) => (u ? u.isOwner() : false))
+      .then((own) => setAllowed(!!own))
+      .catch(() => setAllowed(false));
+  }
   return { toggle, open, close };
 })();
 document.getElementById('btnAdmin').addEventListener('click', (e) => { Admin.toggle(); e.currentTarget.blur(); });

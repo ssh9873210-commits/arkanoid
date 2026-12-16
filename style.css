@@ -46,6 +46,7 @@ body { display: flex; align-items: center; justify-content: center; }
   border: 1px solid var(--line);
   transition: color 0.15s, background 0.15s;
 }
+.icon-btn[hidden], [hidden] { display: none !important; }
 .icon-btn:hover { color: var(--ink); background: rgba(255, 255, 255, 0.12); }
 .icon-btn:focus-visible, .btn:focus-visible, .admin button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
@@ -178,6 +179,9 @@ kbd {
 .card .name { font-weight: 800; font-size: 15px; }
 .card .desc { font-size: 12px; color: var(--dim); margin-top: 2px; line-height: 1.45; }
 .card .tag { font: 800 9px var(--display); padding: 2px 5px; border-radius: 4px; margin-left: 6px; vertical-align: 2px; background: var(--accent); color: #140a12; }
+.card .perk { font-size: 11px; color: var(--dim); margin-top: 5px; line-height: 1.5; }
+.card .perk b { color: var(--ink); font-weight: 700; }
+.card .perk b.next { color: var(--gold); }
 .lvrow { display: flex; align-items: center; gap: 8px; }
 .card .lv { font-size: 11px; color: var(--dim); white-space: nowrap; }
 .card .buy {
