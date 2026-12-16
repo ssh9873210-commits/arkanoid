@@ -14,9 +14,9 @@ const CFG = {
   energyPerClear: 2,
 
   // 스테이지 진행에 따른 기본값 변화 (한계값 포함)
-  baseSpeed: 300,        // 1스테이지 공 속도 (px/s)
+  baseSpeed: 420,        // 1스테이지 공 속도 (px/s)
   speedPerStage: 20,     // 스테이지당 증가량
-  maxStageSpeed: 600,    // 스테이지 진행으로 도달하는 최대 속도
+  maxStageSpeed: 700,    // 스테이지 진행으로 도달하는 최대 속도
   basePaddle: 150,       // 1스테이지 바 길이 (px)
   paddlePerStage: 6,     // 스테이지당 감소량
   minStagePaddle: 72,    // 스테이지 진행으로 도달하는 최소 길이
@@ -24,7 +24,7 @@ const CFG = {
   // 업그레이드 1회당 효과
   paddleStep: 12,        // 바 길이 ±12px
   speedStepPct: 0.06,    // 공 속도 ±6%
-  riskBonus: 0.15,       // 위험 업그레이드 1단계당 점수 +15%
+  riskBonus: 0.03,       // 위험 업그레이드 1단계당 점수 +3%
 
   // 업그레이드 단계 한계
   paddleLvMin: -4, paddleLvMax: 6,
@@ -34,7 +34,7 @@ const CFG = {
 
   // 최종 적용값의 절대 한계
   absPaddleMin: 40, absPaddleMax: 240,
-  absSpeedMin: 200, absSpeedMax: 820,
+  absSpeedMin: 260, absSpeedMax: 900,
 
   // 블록
   cols: 10,
@@ -66,6 +66,89 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 const randInt = (a, b) => Math.floor(rand(a, b + 1));
 const DEG = Math.PI / 180;
+
+/* ---------- 효과음 (Web Audio로 합성, 파일 없음) ---------- */
+const Sfx = (() => {
+  let ac = null, master = null;
+  let muted = (() => { try { return localStorage.getItem('cosmicMuted') === '1'; } catch { return false; } })();
+  const lastPlay = {};
+
+  function unlock() {
+    try {
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)();
+        master = ac.createGain();
+        master.gain.value = 0.35;
+        master.connect(ac.destination);
+      }
+      if (ac.state === 'suspended') ac.resume();
+    } catch { ac = null; }
+  }
+
+  // 기본 음 하나: 파형, 시작/끝 주파수, 길이, 볼륨
+  function tone(type, f0, f1, dur, vol = 0.5, delay = 0) {
+    const t = ac.currentTime + delay;
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(master);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noise(dur, vol = 0.4, freq = 1200, delay = 0) {
+    const t = ac.currentTime + delay;
+    const len = Math.floor(ac.sampleRate * dur);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    const f = ac.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
+    const g = ac.createGain(); g.gain.value = vol;
+    src.connect(f).connect(g).connect(master);
+    src.start(t);
+  }
+
+  const SOUNDS = {
+    launch:  () => { tone('sawtooth', 220, 880, 0.18, 0.25); },
+    paddle:  () => { tone('square', 330, 520, 0.07, 0.22); },
+    wall:    () => { tone('triangle', 600, 500, 0.04, 0.15); },
+    hit:     () => { tone('square', 900, 700, 0.05, 0.18); noise(0.04, 0.15, 3000); },
+    break:   (hp = 1) => {
+      const base = 520 + Math.min(hp, 7) * 70;
+      tone('triangle', base, base * 2, 0.09, 0.3);
+      noise(0.12, 0.25, 1800);
+    },
+    lose:    () => { tone('sawtooth', 440, 60, 0.6, 0.35); noise(0.4, 0.3, 400); },
+    clear:   () => { [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.16, 0.22, i * 0.09)); },
+    over:    () => { [392, 330, 262, 196].forEach((f, i) => tone('triangle', f, f * 0.98, 0.3, 0.3, i * 0.18)); },
+    buy:     () => { tone('sine', 660, 1320, 0.12, 0.3); tone('sine', 990, 1980, 0.12, 0.2, 0.05); },
+    buyBig:  () => { [440, 660, 880, 1320].forEach((f, i) => tone('sine', f, f * 1.5, 0.14, 0.25, i * 0.05)); },
+    deny:    () => { tone('square', 160, 120, 0.15, 0.25); },
+    undo:    () => { tone('sine', 880, 440, 0.12, 0.25); },
+    click:   () => { tone('sine', 700, 900, 0.05, 0.2); },
+  };
+
+  function play(name, arg) {
+    if (muted || !ac || ac.state !== 'running') return;
+    // 같은 소리가 한 프레임에 여러 번 겹치지 않게
+    const now = performance.now();
+    if (lastPlay[name] && now - lastPlay[name] < 25) return;
+    lastPlay[name] = now;
+    try { SOUNDS[name](arg); } catch {}
+  }
+  function toggleMute() {
+    muted = !muted;
+    try { localStorage.setItem('cosmicMuted', muted ? '1' : '0'); } catch {}
+    return muted;
+  }
+  return { unlock, play, toggleMute, isMuted: () => muted };
+})();
 
 /* ---------- 파생 수치 ---------- */
 function stageBaseSpeed(stage) {
@@ -285,12 +368,15 @@ function launch() {
     b.vy = -Math.cos(ang) * game.speed;
   });
   game.mode = 'play';
+  Sfx.play('launch');
 }
 
 /* ---------- 입력 ---------- */
 const keys = {};
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
+  Sfx.unlock();
+  if (e.code === 'KeyM') { Sfx.toggleMute(); updateMuteBtn(); }
   if (e.code === 'Space') {
     e.preventDefault();
     if (game.mode === 'serve') launch();
@@ -304,9 +390,10 @@ function pointerToGameX(clientX) {
   return ((clientX - rect.left) / rect.width) * W;
 }
 canvas.addEventListener('mousemove', (e) => { game.paddle.targetX = pointerToGameX(e.clientX); game.usePointer = true; });
-canvas.addEventListener('mousedown', () => launch());
+canvas.addEventListener('mousedown', () => { Sfx.unlock(); launch(); });
 canvas.addEventListener('touchstart', (e) => {
   e.preventDefault();
+  Sfx.unlock();
   game.paddle.targetX = pointerToGameX(e.touches[0].clientX); game.usePointer = true;
   launch();
 }, { passive: false });
@@ -398,9 +485,9 @@ function stepBall(b, dt) {
   b.y += b.vy * dt;
 
   // 벽
-  if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); }
-  if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx); }
-  if (b.y < b.r + 40) { b.y = b.r + 40; b.vy = Math.abs(b.vy); }
+  if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); Sfx.play('wall'); }
+  if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx); Sfx.play('wall'); }
+  if (b.y < b.r + 40) { b.y = b.r + 40; b.vy = Math.abs(b.vy); Sfx.play('wall'); }
 
   // 바닥
   if (b.y - b.r > H) { b.dead = true; return true; }
@@ -415,6 +502,7 @@ function stepBall(b, dt) {
     b.vy = -Math.cos(ang) * game.speed;
     b.y = p.y - b.r;
     spawnSparks(b.x, p.y, '#8fe9ff', 6, 120);
+    Sfx.play('paddle');
   }
 
   // 블록
@@ -454,8 +542,10 @@ function hitBlock(bl) {
     spawnSparks(bl.x + bl.w / 2, bl.y + bl.h / 2, col, 16, 220);
     game.floaters.push({ x: bl.x + bl.w / 2, y: bl.y, text: `+${pts}`, t: 0.8, color: col });
     game.shake = Math.min(6, game.shake + 1.5);
+    Sfx.play('break', bl.maxHp);
   } else {
     spawnSparks(bl.x + bl.w / 2, bl.y + bl.h / 2, col, 5, 120);
+    Sfx.play('hit');
   }
 }
 
@@ -465,6 +555,7 @@ function loseLife() {
   if (game.lives <= 0) {
     gameOver();
   } else {
+    Sfx.play('lose');
     serve();
   }
 }
@@ -473,11 +564,13 @@ function stageClear() {
   game.mode = 'clear';
   game.clearT = 1.8;
   game.energy += CFG.energyPerClear;
+  Sfx.play('clear');
   game.balls.forEach((b) => spawnSparks(b.x, b.y, '#ffe066', 20, 260));
 }
 
 function gameOver() {
   game.mode = 'over';
+  Sfx.play('over');
   if (game.score > game.best) {
     game.best = game.score;
     try { localStorage.setItem('cosmicBest', String(game.best)); } catch {}
@@ -768,15 +861,17 @@ function levelText(id) {
 function buy(id) {
   const up = UPGRADES.find((x) => x.id === id);
   const [ok] = canBuy(id);
-  if (!ok) return;
+  if (!ok) { Sfx.play('deny'); return; }
   if (game.energy < up.cost) {
     const el = document.querySelector('.energy');
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    Sfx.play('deny');
     return;
   }
   labHistory.push({ up: { ...game.up }, energy: game.energy });
   game.energy -= up.cost;
   applyUpgrade(id);
+  Sfx.play(up.cost >= 5 ? 'buyBig' : 'buy');
   renderLab();
 }
 
@@ -785,6 +880,7 @@ function undo() {
   if (!h) return;
   game.up = h.up;
   game.energy = h.energy;
+  Sfx.play('undo');
   renderLab();
 }
 
@@ -856,7 +952,7 @@ function newGame() {
   startStage();
 }
 
-document.getElementById('btnStart').addEventListener('click', newGame);
+document.getElementById('btnStart').addEventListener('click', () => { Sfx.unlock(); Sfx.play('launch'); newGame(); });
 document.getElementById('btnRetry').addEventListener('click', newGame);
 document.getElementById('btnResume').addEventListener('click', togglePause);
 document.getElementById('btnUndo').addEventListener('click', undo);
@@ -865,6 +961,19 @@ document.getElementById('btnNext').addEventListener('click', () => {
   hideOverlays();
   startStage();
 });
+function updateMuteBtn() {
+  const b = document.getElementById('btnMute');
+  b.textContent = Sfx.isMuted() ? '🔇' : '🔊';
+  b.title = Sfx.isMuted() ? '소리 켜기 (M)' : '소리 끄기 (M)';
+}
+document.getElementById('btnMute').addEventListener('click', (e) => {
+  Sfx.unlock(); Sfx.toggleMute(); updateMuteBtn(); Sfx.play('click');
+  e.currentTarget.blur();
+});
+// 모든 버튼 클릭 시 오디오 활성화
+document.addEventListener('pointerdown', () => Sfx.unlock(), true);
+updateMuteBtn();
+
 document.getElementById('bestScore').textContent = game.best.toLocaleString();
 
 /* ---------- 루프 ---------- */
