@@ -287,7 +287,8 @@ const PATTERNS = [
 ];
 
 function buildStage(stage) {
-  const rows = Math.min(4 + Math.floor((stage - 1) / 2), 9);
+  // 1스테이지는 3줄(30개)로 가볍게 시작, 이후 2스테이지마다 한 줄씩 증가
+  const rows = stage === 1 ? 3 : Math.min(4 + Math.floor((stage - 1) / 2), 9);
   const pattern = stage === 1 ? PATTERNS[0] : PATTERNS[(stage - 1) % PATTERNS.length];
   const maxHp = stageMaxHp(stage);
   const toughChance = stage === 1 ? 0 : Math.min(0.65, 0.18 + stage * 0.04);
