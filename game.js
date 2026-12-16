@@ -78,7 +78,8 @@ const CFG = {
   blockTop: 58,
   maxRows: 8,            // 블록 최대 줄 수 → 패들과 최소 약 300px 간격 유지
   sideMargin: 28,
-  maxBlockHp: 7,
+  maxBlockHp: 10,
+  finalStage: 30,        // 이 스테이지를 클리어하면 임무 완료
 };
 
 /* ---------- 업그레이드 정의 ---------- */
@@ -163,7 +164,7 @@ const Sfx = (() => {
     wall:    () => { tone('triangle', 600, 500, 0.04, 0.15); },
     hit:     (tier = 2) => {
       // 단단한 블록일수록 낮고 묵직한 금속음
-      const f = 1100 - Math.min(tier, 7) * 110;
+      const f = 1100 - Math.min(tier, 10) * 85;
       tone('square', f, f * 0.7, 0.06, 0.16);
       tone('triangle', f * 2.4, f * 2.3, 0.12, 0.08);
       noise(0.05, 0.18, 3500);
@@ -244,8 +245,10 @@ function stageToughChance(stage) {
 function stageMinHp(stage) {
   return clamp(1 + Math.floor((stage - 4) / 5), 1, Math.max(1, stageMaxHp(stage) - 1));
 }
+// 블록 최대 등급: 12스테이지까지 2스테이지마다 +1 (7등급), 이후 5스테이지마다 +1 (27스테이지에 10등급)
 function stageMaxHp(stage) {
-  return Math.min(CFG.maxBlockHp, 1 + Math.floor(stage / 2));
+  const hp = stage <= 12 ? 1 + Math.floor(stage / 2) : 7 + Math.floor((stage - 12) / 5);
+  return Math.min(CFG.maxBlockHp, hp);
 }
 
 function newUpgrades() {
@@ -407,6 +410,7 @@ function drawFrames() {
 // 체력(등급)별 재질
 //  1: 네온 크리스탈 (시안/마젠타/바이올렛)   2~3: 강철 장갑   4~5: 중장갑(건메탈)
 //  6: 골드 코어   7: 충전된 플라즈마 크리스탈 (전기 방전)
+//  8: 암흑물질 (흑요석 판 + 보라 균열 빛)   9: 적색 반응로 (맥동하는 붉은 코어)   10: 프리즘 결정 (무지개 반사광)
 const CRYSTALS = [
   { light: '#c4f5ff', base: '#2fc4f0', dark: '#0a4a86', glow: '#3fd8ff' },
   { light: '#ffc6de', base: '#ee4690', dark: '#730f46', glow: '#ff4f9a' },
@@ -414,13 +418,19 @@ const CRYSTALS = [
 ];
 const GOLD = { light: '#fff3bf', base: '#f2b632', dark: '#6e4306', glow: '#ffcf3f' };
 const PLASMA = { light: '#ffd2f4', base: '#b43ad4', dark: '#2c0841', glow: '#ff5fd2' };
+const REACTOR = { light: '#ffd9c9', base: '#e8402a', dark: '#3a0604', glow: '#ff5a2b' };
+const VOID = '#b07bff';
+const PRISM = '#bffcff';
 function blockAccent(bl) {
-  const t = Math.min(bl.maxHp, 7);
+  const t = Math.min(bl.maxHp, CFG.maxBlockHp);
   if (t === 1) return CRYSTALS[bl.hue % 3].glow;
   if (t <= 3) return '#d6dde8';
   if (t <= 5) return '#7fe9ff';
   if (t === 6) return GOLD.glow;
-  return PLASMA.glow;
+  if (t === 7) return PLASMA.glow;
+  if (t === 8) return VOID;
+  if (t === 9) return REACTOR.glow;
+  return `hsl(${(game.t * 120) % 360} 100% 75%)`;
 }
 
 // 색 섞기 (#rrggbb, #rrggbb, 0~1)
@@ -944,7 +954,7 @@ function update(dt) {
 
   if (game.mode === 'clear') {
     game.clearT -= dt;
-    if (game.clearT <= 0) openLab();
+    if (game.clearT <= 0) { if (game.stage >= CFG.finalStage) gameOver(true); else openLab(); }
   }
 }
 
@@ -1156,19 +1166,24 @@ function stageClear() {
   game.balls.forEach((b) => spawnSparks(b.x, b.y, '#ffe066', 20, 260));
 }
 
-function gameOver() {
+function gameOver(win = false) {
   game.mode = 'over';
-  Sfx.play('over');
+  Sfx.play(win ? 'clear' : 'over');
+  const t = document.getElementById('overTitle');
+  t.textContent = win ? 'MISSION COMPLETE' : 'MISSION FAILED';
+  t.classList.toggle('danger', !win);
+  t.classList.toggle('win', win);
   if (!game.cheated && game.score > game.best) {
     game.best = game.score;
     try { localStorage.setItem('cosmicBest', String(game.best)); } catch {}
   }
   document.getElementById('overResult').innerHTML =
-    `<div><span>도달 스테이지</span><b>${game.stage}</b></div>
+    `<div><span>${win ? '클리어' : '도달 스테이지'}</span><b>${win ? `${CFG.finalStage}/${CFG.finalStage}` : game.stage}</b></div>
      <div><span>점수</span><b>${game.score.toLocaleString()}</b></div>
      <div><span>최고 점수</span><b>${game.best.toLocaleString()}</b></div>` +
     (game.cheated ? '<p class="note">관리자 모드를 사용해 최고 점수에 기록되지 않았어요.</p>' : '');
   document.getElementById('bestScore').textContent = game.best.toLocaleString();
+  Ranking.prepareForm(game.score, game.cheated);
   showOverlay('over');
 }
 
@@ -1286,7 +1301,10 @@ function blockSprite(tier, hue, w, h) {
   else if (tier <= 3) paintSteel(c, w, h, tier === 3);
   else if (tier <= 5) paintHeavy(c, w, h, tier === 5);
   else if (tier === 6) paintCrystal(c, w, h, GOLD, 'gem');
-  else paintCrystal(c, w, h, PLASMA, 'core');
+  else if (tier === 7) paintCrystal(c, w, h, PLASMA, 'core');
+  else if (tier === 8) paintVoid(c, w, h);
+  else if (tier === 9) paintCrystal(c, w, h, REACTOR, 'reactor');
+  else paintPrism(c, w, h);
   spriteCache.set(key, cv);
   return cv;
 }
@@ -1377,6 +1395,18 @@ function paintCrystal(c, w, h, col, extra) {
     c.fillStyle = '#fffbe6';
     c.beginPath(); c.moveTo(cx, cy - 6); c.lineTo(cx + 5, cy); c.lineTo(cx, cy); c.closePath(); c.fill();
     c.strokeStyle = 'rgba(110,70,0,0.6)'; c.beginPath(); c.moveTo(cx - 5, cy); c.lineTo(cx + 5, cy); c.stroke();
+  } else if (extra === 'reactor') {
+    // 반응로: 육각 격벽 안의 흰 코어
+    const cx = w / 2, cy = h / 2;
+    c.save(); c.strokeStyle = 'rgba(40,0,0,0.75)'; c.lineWidth = 2;
+    c.beginPath();
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; c[k ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * 9, cy + Math.sin(a) * 7); }
+    c.closePath(); c.stroke();
+    c.restore();
+    const rg = c.createRadialGradient(cx, cy, 0, cx, cy, 8);
+    rg.addColorStop(0, '#ffffff'); rg.addColorStop(0.45, '#ffb36b'); rg.addColorStop(1, 'rgba(255,90,43,0)');
+    c.fillStyle = rg; c.fillRect(cx - 9, cy - 9, 18, 18);
+    c.fillStyle = 'rgba(30,0,0,0.6)'; c.fillRect(4, h / 2 - 0.6, w * 0.25, 1.2); c.fillRect(w * 0.75 - 4, h / 2 - 0.6, w * 0.25, 1.2);
   } else if (extra === 'core') {
     // 플라즈마: 어두운 중심에 빛나는 코어
     const cx = w / 2, cy = h / 2;
@@ -1390,6 +1420,50 @@ function paintCrystal(c, w, h, col, extra) {
     roundRectC(c, w / 2 - sw / 2, h / 2 - 1.6, sw, 3.2, 1.6); c.fillStyle = mix(col.light, '#ffffff', 0.5); c.fill();
     c.restore();
   }
+}
+
+// 암흑물질 (8): 흑요석 판, 비스듬한 면, 보라 빛 균열
+function paintVoid(c, w, h) {
+  const k = 5;
+  c.save(); c.shadowColor = VOID; c.shadowBlur = 12;
+  chamfer(c, 0, 0, w, h, k); c.fillStyle = '#05030a'; c.fill();
+  c.restore();
+  let g = c.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, '#3a2a55'); g.addColorStop(0.35, '#120c1e'); g.addColorStop(0.7, '#1c1330'); g.addColorStop(1, '#07050c');
+  chamfer(c, 1, 1, w - 2, h - 2, k - 0.5); c.fillStyle = g; c.fill();
+  c.save(); chamfer(c, 1, 1, w - 2, h - 2, k - 0.5); c.clip();
+  c.fillStyle = 'rgba(255,255,255,0.07)';
+  c.beginPath(); c.moveTo(0, 0); c.lineTo(w * 0.45, 0); c.lineTo(w * 0.3, h); c.lineTo(0, h); c.fill();
+  c.strokeStyle = 'rgba(200,160,255,0.18)'; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(w * 0.45, 0); c.lineTo(w * 0.3, h); c.moveTo(w * 0.7, 0); c.lineTo(w * 0.62, h); c.stroke();
+  // 균열 빛
+  c.shadowColor = VOID; c.shadowBlur = 8; c.strokeStyle = '#d6b8ff'; c.lineWidth = 1.2;
+  c.beginPath(); c.moveTo(w * 0.18, h * 0.2); c.lineTo(w * 0.36, h * 0.55); c.lineTo(w * 0.5, h * 0.45); c.lineTo(w * 0.66, h * 0.8); c.lineTo(w * 0.84, h * 0.6); c.stroke();
+  c.restore();
+  c.strokeStyle = VOID; c.lineWidth = 1.2; chamfer(c, 0.6, 0.6, w - 1.2, h - 1.2, k); c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 0.8; chamfer(c, 3, 3, w - 6, h - 6, 2.5); c.stroke();
+}
+
+// 프리즘 결정 (10): 흰 유리 판 + 대각선 면 (무지개 반사광은 drawBlock에서 움직이며 그림)
+function paintPrism(c, w, h) {
+  const k = 5;
+  c.save(); c.shadowColor = PRISM; c.shadowBlur = 14;
+  chamfer(c, 0, 0, w, h, k); c.fillStyle = '#1b2440'; c.fill();
+  c.restore();
+  let g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#c9d6ff'); g.addColorStop(1, '#5d6aa8');
+  chamfer(c, 0, 0, w, h, k); c.fillStyle = g; c.fill();
+  const i = 3;
+  g = c.createLinearGradient(0, i, w, h - i);
+  g.addColorStop(0, '#e8f6ff'); g.addColorStop(0.5, '#a9b8ef'); g.addColorStop(1, '#e6dcff');
+  chamfer(c, i, i, w - i * 2, h - i * 2, 3); c.fillStyle = g; c.fill();
+  c.save(); chamfer(c, i, i, w - i * 2, h - i * 2, 3); c.clip();
+  c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 1;
+  c.beginPath();
+  for (const fx of [0.2, 0.42, 0.64, 0.86]) { c.moveTo(w * fx, i); c.lineTo(w * fx - h * 0.6, h - i); }
+  c.stroke();
+  c.restore();
+  c.strokeStyle = '#ffffff'; c.lineWidth = 1; chamfer(c, 0.5, 0.5, w - 1, h - 1, k); c.stroke();
 }
 
 // 강철 장갑 (2~3)
@@ -1455,7 +1529,7 @@ function roundRectC(c, x, y, w, h, r) {
 }
 
 function drawBlock(bl) {
-  const tier = Math.min(bl.maxHp, 7);
+  const tier = Math.min(bl.maxHp, CFG.maxBlockHp);
   const dmg = 1 - bl.hp / bl.maxHp;
   const w = bl.w, h = bl.h;
   let x = bl.x, y = bl.y;
@@ -1494,11 +1568,33 @@ function drawBlock(bl) {
     ctx.shadowBlur = 0;
   }
 
+  // 반응로: 코어가 맥동
+  if (tier === 9 && !bl.special) {
+    const a = 0.35 + 0.35 * Math.sin(game.t * 6 + bl.x * 0.07);
+    ctx.globalCompositeOperation = 'lighter';
+    const rg = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, 16);
+    rg.addColorStop(0, `rgba(255,170,110,${a})`); rg.addColorStop(1, 'rgba(255,60,30,0)');
+    ctx.fillStyle = rg; ctx.fillRect(w / 2 - 16, 0, 32, h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // 프리즘: 무지개 반사광이 판 위를 흐름
+  if (tier === 10 && !bl.special) {
+    ctx.save();
+    chamfer(ctx, 2, 2, w - 4, h - 4, 3); ctx.clip();
+    ctx.globalCompositeOperation = 'overlay';
+    const off = ((game.t * 40 + bl.x) % (w * 2)) - w;
+    const g = ctx.createLinearGradient(off, 0, off + w, h);
+    ['#ff4f9a', '#ffcf3f', '#4dffc3', '#3fd8ff', '#a35cff', '#ff4f9a'].forEach((col, k, arr) => g.addColorStop(k / (arr.length - 1), col));
+    ctx.fillStyle = g; ctx.globalAlpha = 0.85; ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+    if (Math.random() < 0.04) spawnSparks(bl.x + rand(4, w - 4), bl.y + rand(2, h - 2), '#ffffff', 1, 40);
+  }
+
   // 손상: 어두워지고, 안쪽에서 빛이 새는 금이 단계적으로 늘어남
   if (dmg > 0) {
     chamfer(ctx, 0, 0, w, h, 5);
     ctx.fillStyle = `rgba(0,0,0,${dmg * 0.3})`; ctx.fill();
-    const glow = tier === 1 ? '#ffffff' : tier >= 6 ? '#fff3c0' : '#ffc46b';
+    const glow = tier === 1 || tier === 10 ? '#ffffff' : tier === 8 ? '#d6b8ff' : tier === 9 ? '#ffb36b' : tier >= 6 ? '#fff3c0' : '#ffc46b';
     const shown = Math.ceil(dmg * bl.cracks.length);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (let i = 0; i < shown; i++) {
@@ -1858,7 +1954,7 @@ function drawMessages() {
     ctx.font = `900 46px ${FONT_D}`;
     ctx.fillStyle = '#8fe9ff';
     ctx.shadowColor = '#3cc8ff'; ctx.shadowBlur = 20;
-    ctx.fillText(`STAGE ${game.stage}`, W / 2, H * 0.55 + 4);
+    ctx.fillText(game.stage >= CFG.finalStage ? 'FINAL STAGE' : `STAGE ${game.stage}`, W / 2, H * 0.55 + 4);
     ctx.shadowBlur = 0;
     if (game.mapName) {
       ctx.font = `500 15px ${FONT_K}`;
@@ -1876,7 +1972,7 @@ function drawMessages() {
     ctx.font = `900 44px ${FONT_D}`;
     ctx.fillStyle = '#ffe066';
     ctx.shadowColor = '#ffb300'; ctx.shadowBlur = 24;
-    ctx.fillText('STAGE CLEAR', W / 2, H * 0.5);
+    ctx.fillText(game.stage >= CFG.finalStage ? 'ALL STAGES CLEAR' : 'STAGE CLEAR', W / 2, H * 0.5);
     ctx.shadowBlur = 0;
     ctx.font = `700 19px ${FONT_K}`;
     const txt = `에너지 +${CFG.energyPerClear + (game.clearBonus || 0)}` + (game.clearBonus ? ' (5스테이지 보너스)' : '');
@@ -2112,6 +2208,7 @@ function newGame() {
 
 document.getElementById('btnStart').addEventListener('click', () => { Sfx.unlock(); Sfx.play('launch'); newGame(); });
 document.getElementById('btnRetry').addEventListener('click', newGame);
+document.getElementById('btnTitle').addEventListener('click', () => { hideOverlays(); game.mode = 'title'; showOverlay('title'); Ranking.load(); });
 document.getElementById('btnResume').addEventListener('click', togglePause);
 document.getElementById('btnUndo').addEventListener('click', undo);
 document.getElementById('btnNext').addEventListener('click', () => {
@@ -2135,6 +2232,105 @@ document.addEventListener('pointerdown', () => Sfx.unlock(), true);
 updateMuteBtn();
 
 document.getElementById('bestScore').textContent = game.best.toLocaleString();
+
+/* ---------- 온라인 랭킹 (Supabase) ----------
+ * 테이블 public.cosmic_ranking (nickname, score). 누구나 읽기·등록만 가능 (RLS), 수정·삭제 불가.
+ * 아래 키는 공개용(publishable) 키라서 페이지에 넣어도 됩니다. */
+const Ranking = (() => {
+  const URL = 'https://mmkkbcdmeskwqnppwwiq.supabase.co/rest/v1/cosmic_ranking';
+  const KEY = 'sb_publishable_-S2JA3OLbPDFqUEW_0lzpw_rvQ-G5Sh';
+  const TOP = 15;
+  const headers = { apikey: KEY, 'Content-Type': 'application/json' };
+  const list = document.getElementById('rankList');
+  const status = document.getElementById('rankStatus');
+  const form = document.getElementById('rankForm');
+  const nameIn = document.getElementById('rankName');
+  const msg = document.getElementById('rankMsg');
+  let pendingScore = 0, submitted = false, lastMine = null;
+
+  try { nameIn.value = localStorage.getItem('cosmicNick') || ''; } catch {}
+
+  async function req(path, opt = {}) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const r = await fetch(URL + path, { ...opt, headers: { ...headers, ...(opt.headers || {}) }, signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r;
+    } finally { clearTimeout(timer); }
+  }
+
+  function render(rows) {
+    list.replaceChildren(...Array.from({ length: TOP }, (_, i) => {
+      const row = rows[i];
+      const li = document.createElement('li');
+      if (i < 3) li.className = 'top' + (i + 1);
+      const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = i + 1;
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = row ? row.nickname : '—';
+      const sc = document.createElement('span'); sc.className = 'sc'; sc.textContent = row ? Number(row.score).toLocaleString() : '';
+      if (!row) li.classList.add('empty');
+      if (row && lastMine && row.nickname === lastMine.nickname && row.score === lastMine.score) li.classList.add('mine');
+      li.append(rk, nm, sc);
+      return li;
+    }));
+  }
+
+  async function load() {
+    status.textContent = '불러오는 중…';
+    try {
+      const r = await req(`?select=nickname,score&order=score.desc,created_at.asc&limit=${TOP}`);
+      const rows = await r.json();
+      render(rows);
+      status.textContent = rows.length ? '' : '아직 기록이 없어요. 첫 번째 주인공이 되어 보세요!';
+      return rows;
+    } catch {
+      render([]);
+      status.textContent = '랭킹 서버에 연결할 수 없어요.';
+      return null;
+    }
+  }
+
+  function prepareForm(score, cheated) {
+    pendingScore = score; submitted = false;
+    form.hidden = cheated || score <= 0;
+    form.querySelector('button').disabled = false;
+    msg.textContent = cheated ? '관리자 모드를 사용한 기록은 랭킹에 등록할 수 없어요.' : '';
+    msg.className = 'rank-msg';
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (submitted) return;
+    const nickname = nameIn.value.trim().slice(0, 12);
+    if (!nickname) { msg.textContent = '닉네임을 입력해 주세요.'; msg.className = 'rank-msg bad'; nameIn.focus(); return; }
+    const btn = form.querySelector('button');
+    btn.disabled = true; msg.textContent = '등록 중…'; msg.className = 'rank-msg';
+    try {
+      await req('', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ nickname, score: pendingScore }) });
+      submitted = true;
+      lastMine = { nickname, score: pendingScore };
+      try { localStorage.setItem('cosmicNick', nickname); } catch {}
+      // 내 순위 = 나보다 높은 점수 개수 + 1
+      let rank = null;
+      try {
+        const r = await req(`?select=id&score=gt.${pendingScore}`, { method: 'HEAD', headers: { Prefer: 'count=exact' } });
+        const total = r.headers.get('content-range');
+        if (total) rank = Number(total.split('/')[1]) + 1;
+      } catch {}
+      form.hidden = true;
+      msg.textContent = rank ? `등록 완료! 현재 ${rank}위입니다.` : '등록 완료!';
+      msg.className = 'rank-msg good';
+      load();
+    } catch {
+      btn.disabled = false;
+      msg.textContent = '등록하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      msg.className = 'rank-msg bad';
+    }
+  });
+
+  load();
+  return { load, prepareForm };
+})();
 
 /* ---------- 관리자 모드 ( ` 키 또는 오른쪽 위 렌치 버튼) ---------- */
 const Admin = (() => {
@@ -2165,7 +2361,7 @@ const Admin = (() => {
 
   function goStage(n) {
     mark();
-    game.stage = clamp(Math.round(n) || 1, 1, 99);
+    game.stage = clamp(Math.round(n) || 1, 1, CFG.finalStage);
     if (game.mode === 'title' || game.mode === 'over') {
       game.score = 0; game.scoreF = 0;
       game.lives = CFG.startLives;
@@ -2180,7 +2376,7 @@ const Admin = (() => {
     const u = game.up;
     const sgn = (v) => (v > 0 ? `+${v}` : `${v}`);
     const rows = [];
-    for (let i = 1; i <= 20; i++) {
+    for (let i = 1; i <= CFG.finalStage; i++) {
       rows.push(`<tr class="${i === st ? 'cur' : ''}" data-stage="${i}">
         <td>${i}</td><td>${Math.round(stageBaseSpeed(i))}</td><td>${Math.round(stageBasePaddle(i))}</td>
         <td>${stageMaxHp(i)}</td><td>${stageRows(i)}</td><td>${Math.round(stageToughChance(i) * 100)}%</td></tr>`);
@@ -2192,7 +2388,7 @@ const Admin = (() => {
         <h4>스테이지 이동</h4>
         <div class="row">
           <button data-a="stage-" aria-label="이전 스테이지">−</button>
-          <input id="adStage" type="number" min="1" max="99" value="${st}" />
+          <input id="adStage" type="number" min="1" max="${CFG.finalStage}" value="${st}" />
           <button data-a="stage+" aria-label="다음 스테이지">+</button>
           <button class="go" data-a="go">이 스테이지 시작</button>
         </div>
