@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>COSMIC BREAKER</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="game"></canvas>
+
+    <!-- 타이틀 -->
+    <div id="title" class="overlay show">
+      <div class="panel center">
+        <div class="logo">COSMIC<br /><span>BREAKER</span></div>
+        <p class="sub">공을 튕겨 운석 블록을 부수고, 연구실에서 함선을 강화하세요.</p>
+        <ul class="howto">
+          <li><b>이동</b> 마우스 / 터치 / ← → (A D)</li>
+          <li><b>발사</b> 클릭 / SPACE</li>
+          <li><b>일시정지</b> P / ESC</li>
+        </ul>
+        <button id="btnStart" class="btn primary">출격 ▶</button>
+        <p class="best">최고 점수 <span id="bestScore">0</span></p>
+      </div>
+    </div>
+
+    <!-- 연구실 -->
+    <div id="lab" class="overlay">
+      <div class="panel lab">
+        <header class="lab-head">
+          <div>
+            <div class="lab-title">🔬 연구실</div>
+            <div class="lab-sub" id="labSub">섹터 1 클리어</div>
+          </div>
+          <div class="energy">
+            <span class="energy-icon">⚡</span>
+            <span id="labEnergy">0</span>
+            <span class="energy-label">에너지</span>
+          </div>
+        </header>
+
+        <section class="stats" id="labStats"></section>
+
+        <section class="cards" id="labCards"></section>
+
+        <footer class="lab-foot">
+          <button id="btnUndo" class="btn ghost">↶ 구매 취소</button>
+          <button id="btnNext" class="btn primary">다음 섹터 출격 ▶</button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 일시정지 -->
+    <div id="pause" class="overlay">
+      <div class="panel center">
+        <div class="big">PAUSED</div>
+        <button id="btnResume" class="btn primary">계속하기</button>
+      </div>
+    </div>
+
+    <!-- 게임 오버 -->
+    <div id="over" class="overlay">
+      <div class="panel center">
+        <div class="big danger">MISSION FAILED</div>
+        <p class="result" id="overResult"></p>
+        <button id="btnRetry" class="btn primary">다시 출격 ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
