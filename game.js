@@ -1180,7 +1180,7 @@ function gameOver(win = false) {
      <div><span>최고 점수</span><b>${game.best.toLocaleString()}</b></div>` +
     (game.cheated ? '<p class="note">관리자 모드를 사용해 최고 점수에 기록되지 않았어요.</p>' : '');
   document.getElementById('bestScore').textContent = game.best.toLocaleString();
-  Ranking.prepareForm(game.score, game.cheated);
+  Ranking.submit(game.score, game.cheated);
   showOverlay('over');
 }
 
@@ -2225,7 +2225,14 @@ function newGame() {
   startStage();
 }
 
-document.getElementById('btnStart').addEventListener('click', () => { Sfx.unlock(); Sfx.play('launch'); newGame(); });
+document.getElementById('startForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  Sfx.unlock();
+  if (!Ranking.takeNick()) return;
+  document.activeElement && document.activeElement.blur();
+  Sfx.play('launch');
+  newGame();
+});
 document.getElementById('btnRetry').addEventListener('click', newGame);
 document.getElementById('btnTitle').addEventListener('click', () => { hideOverlays(); game.mode = 'title'; showOverlay('title'); Ranking.load(); });
 document.getElementById('btnResume').addEventListener('click', togglePause);
@@ -2253,7 +2260,8 @@ updateMuteBtn();
 document.getElementById('bestScore').textContent = game.best.toLocaleString();
 
 /* ---------- 온라인 랭킹 (Supabase) ----------
- * 테이블 public.cosmic_ranking (nickname, score). 누구나 읽기·등록만 가능 (RLS), 수정·삭제 불가.
+ * 테이블 public.cosmic_ranking (nickname 고유, score). 누구나 읽기만 가능 (RLS).
+ * 등록은 cosmic_submit 함수로만: 같은 닉네임은 더 높은 점수일 때만 갱신돼 닉네임당 최고 기록 하나만 남음.
  * 아래 키는 공개용(publishable) 키라서 페이지에 넣어도 됩니다. */
 const Ranking = (() => {
   const BASE = 'https://mmkkbcdmeskwqnppwwiq.supabase.co/rest/v1';
@@ -2263,12 +2271,28 @@ const Ranking = (() => {
   const headers = { apikey: KEY, 'Content-Type': 'application/json' };
   const list = document.getElementById('rankList');
   const status = document.getElementById('rankStatus');
-  const form = document.getElementById('rankForm');
-  const nameIn = document.getElementById('rankName');
+  const nameIn = document.getElementById('nickName');
+  const nickMsg = document.getElementById('nickMsg');
+  const NICK_HINT = nickMsg.textContent;
   const msg = document.getElementById('rankMsg');
-  let pendingScore = 0, submitted = false, lastMine = null;
+  let nick = '', lastMine = null, seq = 0;
 
   try { nameIn.value = localStorage.getItem('cosmicNick') || ''; } catch {}
+  nameIn.addEventListener('input', () => { nickMsg.textContent = NICK_HINT; nickMsg.className = 'nick-msg'; });
+
+  // 출격 전에 닉네임 확정 (비어 있으면 출격 막음)
+  function takeNick() {
+    const v = nameIn.value.trim().slice(0, 12);
+    if (!v) {
+      nickMsg.textContent = '닉네임을 입력해야 출격할 수 있어요.';
+      nickMsg.className = 'nick-msg bad';
+      nameIn.focus();
+      return false;
+    }
+    nick = nameIn.value = v;
+    try { localStorage.setItem('cosmicNick', v); } catch {}
+    return true;
+  }
 
   async function req(path, opt = {}) {
     const ctl = new AbortController();
@@ -2310,43 +2334,29 @@ const Ranking = (() => {
     }
   }
 
-  function prepareForm(score, cheated) {
-    pendingScore = score; submitted = false;
-    form.hidden = cheated || score <= 0;
-    form.querySelector('button').disabled = false;
-    msg.textContent = cheated ? '관리자 모드를 사용한 기록은 랭킹에 등록할 수 없어요.' : '';
+  // 게임이 끝나면 출격 때 정한 닉네임으로 자동 등록 (닉네임당 최고 점수만 남음)
+  async function submit(score, cheated) {
+    const my = ++seq;
     msg.className = 'rank-msg';
-  }
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (submitted) return;
-    const nickname = nameIn.value.trim().slice(0, 12);
-    if (!nickname) { msg.textContent = '닉네임을 입력해 주세요.'; msg.className = 'rank-msg bad'; nameIn.focus(); return; }
-    const btn = form.querySelector('button');
-    btn.disabled = true; msg.textContent = '등록 중…'; msg.className = 'rank-msg';
+    if (cheated) { msg.textContent = '관리자 모드를 사용한 기록은 랭킹에 등록할 수 없어요.'; return; }
+    if (!nick || score <= 0) { msg.textContent = ''; return; }
+    msg.textContent = `${nick} 님의 기록을 등록하는 중…`;
     try {
-      await req('', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ nickname, score: pendingScore }) });
-      submitted = true;
-      lastMine = { nickname, score: pendingScore };
-      try { localStorage.setItem('cosmicNick', nickname); } catch {}
-      // 내 순위 = 나보다 높은 점수 개수 + 1
-      let rank = null;
-      try {
-        const r = await req(`?select=id&score=gt.${pendingScore}`, { method: 'HEAD', headers: { Prefer: 'count=exact' } });
-        const total = r.headers.get('content-range');
-        if (total) rank = Number(total.split('/')[1]) + 1;
-      } catch {}
-      form.hidden = true;
-      msg.textContent = rank ? `등록 완료! 현재 ${rank}위입니다.` : '등록 완료!';
+      const r = await rpc('cosmic_submit', { p_nickname: nick, p_score: score });
+      if (my !== seq) return;
+      lastMine = { nickname: nick, score: Number(r.best) };
+      const best = Number(r.best).toLocaleString();
+      if (r.previous == null) msg.textContent = `${nick} 님 첫 기록 등록! 현재 ${r.rank}위입니다.`;
+      else if (r.improved) msg.textContent = `${nick} 님 최고 기록 갱신! 현재 ${r.rank}위입니다.`;
+      else msg.textContent = `${nick} 님의 최고 기록 ${best}점이 그대로 남아요. (현재 ${r.rank}위)`;
       msg.className = 'rank-msg good';
       load();
     } catch {
-      btn.disabled = false;
-      msg.textContent = '등록하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      if (my !== seq) return;
+      msg.textContent = '랭킹 서버에 연결하지 못해 기록을 등록하지 못했어요.';
       msg.className = 'rank-msg bad';
     }
-  });
+  }
 
   // ---- 호스트 전용: 서버의 PIN 확인 함수(cosmic_host_*)를 거쳐서만 삭제됨 ----
   async function rpc(name, body) {
@@ -2369,7 +2379,7 @@ const Ranking = (() => {
   };
 
   load();
-  return { load, prepareForm, fetchTop, host };
+  return { load, takeNick, submit, fetchTop, host };
 })();
 
 /* ---------- 관리자 모드 (호스트 주소로 열었을 때만: ` 키 또는 오른쪽 위 렌치 버튼) ---------- */

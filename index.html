@@ -28,7 +28,14 @@
         <div class="eyebrow">DEEP SPACE MINING OPERATION</div>
         <div class="logo">COSMIC<br /><span>BREAKER</span></div>
         <p class="sub">공을 튕겨 운석 블록을 부수고,<br />스테이지 사이마다 연구실에서 함선을 강화하세요.</p>
-        <button id="btnStart" class="btn primary">출격</button>
+        <form id="startForm" class="start-form" novalidate>
+          <label for="nickName">파일럿 닉네임</label>
+          <div class="start-row">
+            <input id="nickName" maxlength="12" placeholder="닉네임 (최대 12자)" autocomplete="off" spellcheck="false" />
+            <button id="btnStart" type="submit" class="btn primary">출격</button>
+          </div>
+          <p id="nickMsg" class="nick-msg">같은 닉네임은 가장 높은 점수 하나만 랭킹에 남아요.</p>
+        </form>
         <div class="keys">
           <span><kbd>마우스</kbd><kbd>←</kbd><kbd>→</kbd> 이동</span>
           <span><kbd>클릭</kbd><kbd>SPACE</kbd> 발사</span>
@@ -86,10 +93,6 @@
       <div class="panel center">
         <div class="big danger" id="overTitle">MISSION FAILED</div>
         <div class="result" id="overResult"></div>
-        <form id="rankForm" class="rank-form" hidden>
-          <input id="rankName" maxlength="12" placeholder="닉네임 (최대 12자)" autocomplete="off" spellcheck="false" />
-          <button type="submit" class="btn">랭킹 등록</button>
-        </form>
         <p id="rankMsg" class="rank-msg"></p>
         <div class="over-btns">
           <button id="btnTitle" class="btn ghost">타이틀로</button>
