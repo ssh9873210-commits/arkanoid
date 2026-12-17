@@ -16,7 +16,7 @@ const CFG = {
   energyBonusEvery5: 1,  // 5스테이지마다 클리어 보너스 에너지
 
   // 스테이지 진행에 따른 기본값 변화 (한계값 포함)
-  baseSpeed: 340,        // 1스테이지 공 속도 (px/s)
+  baseSpeed: 347,        // 1스테이지 공 속도 (px/s)
   speedPerStage: 12,     // 스테이지당 증가량
   maxStageSpeed: 720,    // 스테이지 진행으로 도달하는 최대 속도
   basePaddle: 150,       // 1스테이지 바 길이 (px)
@@ -75,7 +75,7 @@ const CFG = {
   cols: 12,              // 맵은 가로 10칸으로 설계, 4스테이지부터 양옆 1칸씩 넓혀 12칸
   blockH: 22,
   blockGap: 3,
-  blockTop: 58,
+  blockTop: 86,          // 천장(y=40)과 46px 띄움: 공이 블록 위로 들어가 천장과 블록 사이를 오가며 연속으로 부수도록
   maxRows: 8,            // 블록 최대 줄 수 → 패들과 최소 약 300px 간격 유지
   sideMargin: 28,
   maxBlockHp: 10,
@@ -95,7 +95,7 @@ const UPGRADES = [
     desc: `공 속도 +${CFG.riskSpeedStep}\n획득 점수 +${pct(CFG.riskBonus)}%` },
   { id: 'specialUp',  icon: 'special', name: '특수 블록 유도', cost: 1, type: 'normal',
     desc: '스테이지마다 특수 블록 +1개\n최대 3단계 · 살 때마다 비용 +2' },
-  { id: 'laserUp',    icon: 'laser',  name: '레이저 냉각',   cost: 2, type: 'normal',
+  { id: 'laserUp',    icon: 'laser',  name: '레이저 냉각',   cost: 1, type: 'normal',
     desc: `함선 레이저 주기 −${CFG.laserStep}초` },
   { id: 'ballUp',     icon: 'multi',  name: '플라즈마 분열', cost: 4, type: 'major',
     desc: '발사하는 공 +1개' },
@@ -877,10 +877,9 @@ function stickBalls() {
 function launch() {
   if (game.mode !== 'serve' || game.adminOpen) return;
   const n = game.balls.length;
-  const spread = n > 1 ? Math.min(70, 18 * (n - 1)) : 0;
-  game.balls.forEach((b, i) => {
-    const base = n > 1 ? -spread / 2 + (spread * i) / (n - 1) : 0;
-    const ang = (base + rand(-10, 10)) * DEG;
+  // 공 1개: 거의 위로(±10°). 2개 이상: 공마다 위쪽 ±60° 안에서 완전히 무작위 방향
+  game.balls.forEach((b) => {
+    const ang = (n > 1 ? rand(-60, 60) : rand(-10, 10)) * DEG;
     b.vx = Math.sin(ang) * ballSpeed();
     b.vy = -Math.cos(ang) * ballSpeed();
   });
