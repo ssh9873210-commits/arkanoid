@@ -12,8 +12,7 @@ const FRAME = 16;   // 좌우 금속 프레임 두께 (= 벽)
 /* ---------- 밸런스 설정 (여기 숫자만 바꿔서 튜닝) ---------- */
 const CFG = {
   startLives: 3,
-  energyPerClear: 3,
-  energyBonusEvery5: 1,  // 5스테이지마다 클리어 보너스 에너지
+  energyPerClear: 4,
 
   // 스테이지 진행에 따른 기본값 변화 (한계값 포함)
   baseSpeed: 347,        // 1스테이지 공 속도 (px/s)
@@ -1159,8 +1158,7 @@ function loseLife() {
 function stageClear() {
   game.mode = 'clear';
   game.clearT = 1.8;
-  game.clearBonus = game.stage % 5 === 0 ? CFG.energyBonusEvery5 : 0;
-  game.energy += CFG.energyPerClear + game.clearBonus;
+  game.energy += CFG.energyPerClear;
   Sfx.play('clear');
   game.balls.forEach((b) => spawnSparks(b.x, b.y, '#ffe066', 20, 260));
 }
@@ -1974,7 +1972,7 @@ function drawMessages() {
     ctx.fillText(game.stage >= CFG.finalStage ? 'ALL STAGES CLEAR' : 'STAGE CLEAR', W / 2, H * 0.5);
     ctx.shadowBlur = 0;
     ctx.font = `700 19px ${FONT_K}`;
-    const txt = `에너지 +${CFG.energyPerClear + (game.clearBonus || 0)}` + (game.clearBonus ? ' (5스테이지 보너스)' : '');
+    const txt = `에너지 +${CFG.energyPerClear}`;
     const tw = ctx.measureText(txt).width;
     ctx.fillText(txt, W / 2 + 10, H * 0.5 + 46);
     drawBolt(W / 2 - tw / 2 - 6, H * 0.5 + 46, 18, '#ffe066');
