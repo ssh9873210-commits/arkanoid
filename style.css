@@ -57,6 +57,8 @@ body { display: flex; align-items: center; justify-content: center; }
   transition: color 0.15s, background 0.15s;
 }
 .icon-btn[hidden], [hidden] { display: none !important; }
+.icon-btn.off { color: rgba(160, 170, 200, 0.45); position: relative; }
+.icon-btn.off::after { content: ''; position: absolute; width: 58%; height: 2px; background: currentColor; transform: rotate(-45deg); border-radius: 2px; }
 .icon-btn:hover { color: #fff; background: linear-gradient(180deg, #34406a, #18203f) padding-box, linear-gradient(180deg, #9ff0ff, #2a3250) border-box; }
 .icon-btn:focus-visible, .btn:focus-visible, .admin button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
