@@ -53,7 +53,8 @@ const CFG = {
   pierceTime: 10,        // 관통 블록 지속 (초)
   laserBlockShots: 10,   // 레이저 블록: 무작위 블록 10개 파괴
   lightTime: 6,          // 광속 블록 지속 (초)
-  lightSpeedMul: 3,      // 광속 블록: 공 속도 배수 (한계 무시)
+  lightSpeedMul: 3,      // 광속 블록: 공 속도 배수
+  lightMaxSpeed: 750,    // 광속 블록 공 속도 한계 (원래 속도보다 느려지지는 않음)
   lightPaddleRatio: 0.605, // 광속 블록: 함선 길이 = 화면 가로 × 0.605 (기존 0.55에서 10% 늘림)
   growTime: 30,          // 확장 블록: 30초 동안 바 길이를 한계치(absPaddleMax)로
   maxBallsOnField: 40,
@@ -475,7 +476,10 @@ function stageSpecialCount(stage) { return CFG.specialPer10 * (1 + Math.floor((M
 function blockScore(bl) { return 10 + 5 * (bl.maxHp - 1); }
 function scoreMult() { return game.mult; }
 // 광속 블록 효과 중에는 한계를 넘어 빨라짐
-function ballSpeed() { return game.speed * (game.fx.lightT > 0 ? CFG.lightSpeedMul : 1); }
+function ballSpeed() {
+  if (game.fx.lightT <= 0) return game.speed;
+  return Math.max(game.speed, Math.min(game.speed * CFG.lightSpeedMul, CFG.lightMaxSpeed));
+}
 function calcMult(up) {
   return 1 + CFG.riskBonus * (Math.max(0, -up.paddle) + Math.max(0, up.speed));
 }
