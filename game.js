@@ -52,10 +52,9 @@ const CFG = {
   splitBalls: 5,         // 분열 블록: 공 +5개
   pierceTime: 10,        // 관통 블록 지속 (초)
   laserBlockShots: 10,   // 레이저 블록: 무작위 블록 10개 파괴
-  lightTime: 6,          // 광속 블록 지속 (초)
+  lightTime: 4,          // 광속 블록 지속 (초)
   lightSpeedMul: 3,      // 광속 블록: 공 속도 배수
   lightMaxSpeed: 750,    // 광속 블록 공 속도 한계 (원래 속도보다 느려지지는 않음)
-  lightPaddleRatio: 0.605, // 광속 블록: 함선 길이 = 화면 가로 × 0.605 (기존 0.55에서 10% 늘림)
   growTime: 30,          // 확장 블록: 30초 동안 바 길이를 한계치(absPaddleMax)로
   maxBallsOnField: 40,
 
@@ -1281,10 +1280,15 @@ function updateCeiling(dt) {
 
 function updatePaddle(dt) {
   const p = game.paddle;
-  // 광속 블록: 화면 가로의 60.5%까지 확장 (한계 무시) / 확장 블록: 한계치 길이
+  // 광속 블록: 함선이 벽에서 벽까지 가로 전체를 즉시 덮음 (공이 떨어질 수 없음)
+  if (game.fx.lightT > 0) {
+    p.w = W - FRAME * 2;
+    p.x = W / 2;
+    return;
+  }
+  // 확장 블록: 한계치 길이 / 광속이 끝나면 원래 길이로 서서히 돌아옴
   const base = p.baseW || p.w;
-  const targetW = game.fx.lightT > 0 ? W * CFG.lightPaddleRatio
-    : game.fx.growT > 0 ? Math.max(base, CFG.absPaddleMax) : base;
+  const targetW = game.fx.growT > 0 ? Math.max(base, CFG.absPaddleMax) : base;
   p.w += (targetW - p.w) * Math.min(1, dt * 8);
   const kb = (keys.ArrowLeft || keys.KeyA ? -1 : 0) + (keys.ArrowRight || keys.KeyD ? 1 : 0);
   if (kb !== 0) {
